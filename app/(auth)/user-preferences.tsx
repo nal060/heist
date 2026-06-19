@@ -57,7 +57,7 @@ export default function UserPreferencesScreen() {
       subtitleStyle={styles.subtitle}
       footer={
         <>
-          <PageDots total={3} current={0} />
+          <PageDots total={4} current={0} />
           <Button label={strings.common.next} onPress={handleNext} size="lg" fullWidth loading={saving} />
         </>
       }

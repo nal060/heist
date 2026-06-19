@@ -49,6 +49,7 @@ serve(async (req) => {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${bearerToken}`,
       },
+      //TODO: first and last name fields are required??
       body: JSON.stringify({
         key,
         email: userEmail,

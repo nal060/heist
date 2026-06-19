@@ -70,16 +70,28 @@ export async function getUserRole(userId: string): Promise<UserRoleResult> {
 
 export async function createConsumerProfile(
   userId: string,
-  name: string,
+  firstName: string,
+  lastName: string,
 ): Promise<ConsumerProfile> {
   const countryId = await getPanamaCountryId();
   const { data, error } = await supabase
     .from('consumer_profiles')
-    .insert({ user_id: userId, name, country_id: countryId })
+    .insert({ user_id: userId, first_name: firstName, last_name: lastName, country_id: countryId })
     .select()
     .single();
 
   if (error) throw new Error(`Error al crear perfil: ${error.message}`);
+  return data;
+}
+
+export async function getConsumerProfile(userId: string): Promise<ConsumerProfile | null> {
+  const { data, error } = await supabase
+    .from('consumer_profiles')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Error al obtener perfil: ${error.message}`);
   return data;
 }
 

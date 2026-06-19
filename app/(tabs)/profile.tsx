@@ -6,26 +6,34 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
 import { getOrderHistory } from '../../src/data';
+import { getConsumerProfile } from '../../src/data/auth';
 import { useAuth } from '../../src/context/AuthContext';
 import ErrorState from '../../src/components/ui/ErrorState';
 import Divider from '../../src/components/ui/Divider';
-import type { OrderWithDetails } from '../../src/types';
+import type { ConsumerProfile, OrderWithDetails } from '../../src/types';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user: authUser } = useAuth();
-  const userName = authUser?.email?.split('@')[0] || 'Usuario';
   const [orders, setOrders] = useState<OrderWithDetails[]>([]);
+  const [profile, setProfile] = useState<ConsumerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const displayName = profile
+    ? `${profile.first_name} ${profile.last_name}`.trim()
+    : authUser?.email?.split('@')[0] || 'Usuario';
 
   const loadOrders = () => {
     setLoading(true);
     setError(false);
     if (!authUser) { setLoading(false); return; }
-    getOrderHistory(authUser.id)
-      .then((data) => setOrders(data))
+    Promise.all([getOrderHistory(authUser.id), getConsumerProfile(authUser.id)])
+      .then(([orderData, profileData]) => {
+        setOrders(orderData);
+        setProfile(profileData);
+      })
       .catch(() => setError(true))
       .finally(() => setLoading(false));
   };
@@ -87,10 +95,10 @@ export default function ProfileScreen() {
         {/* User Info */}
         <View style={styles.userCard}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{userName.charAt(0).toUpperCase()}</Text>
+            <Text style={styles.avatarText}>{displayName.charAt(0).toUpperCase()}</Text>
           </View>
           <View style={styles.userInfo}>
-            <Text style={styles.userName}>{userName}</Text>
+            <Text style={styles.userName}>{displayName}</Text>
             <Text style={styles.userJoined}>
               {authUser?.created_at
                 ? `Miembro desde ${new Date(authUser.created_at).toLocaleDateString('es-PA', { month: 'long', year: 'numeric' })}`

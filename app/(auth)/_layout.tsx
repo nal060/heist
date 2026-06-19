@@ -16,6 +16,7 @@ export default function AuthLayout() {
       <Stack.Screen name="verify" />
       <Stack.Screen name="user-preferences" />
       <Stack.Screen name="pickup-preferences" />
+      <Stack.Screen name="user-name" />
       <Stack.Screen name="user-location" />
       <Stack.Screen name="business-search" />
       <Stack.Screen name="business-review" />

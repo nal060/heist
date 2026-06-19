@@ -45,7 +45,7 @@ export default function PickupPreferencesScreen() {
       // Continue even if save fails
     } finally {
       setSaving(false);
-      router.push('/(auth)/user-location');
+      router.push('/(auth)/user-name');
     }
   };
 
@@ -57,7 +57,7 @@ export default function PickupPreferencesScreen() {
       subtitleStyle={styles.subtitle}
       footer={
         <>
-          <PageDots total={3} current={1} />
+          <PageDots total={4} current={1} />
           <Button label={strings.common.next} onPress={handleNext} size="lg" fullWidth loading={saving} />
         </>
       }

@@ -305,6 +305,18 @@ export const strings = {
     },
   },
 
+  // User onboarding - Name
+  userName: {
+    title: '¿CÓMO TE LLAMAS?',
+    subtitle: 'Usaremos tu nombre para personalizar tu experiencia. No podrás cambiarlo después.',
+    firstNameLabel: 'Nombre',
+    firstNamePlaceholder: 'Ej: María',
+    lastNameLabel: 'Apellido',
+    lastNamePlaceholder: 'Ej: González',
+    firstNameRequired: 'Ingresa tu nombre',
+    lastNameRequired: 'Ingresa tu apellido',
+  },
+
   // User onboarding - Location
   userLocation: {
     title: '¿Dónde quieres encontrar tus Bolsas Sorpresa?',
