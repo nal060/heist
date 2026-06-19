@@ -41,15 +41,20 @@ serve(async (req) => {
 
     const key = Deno.env.get('TILOPAY_KEY')!
     const userEmail = user.email!
+    const bearerToken = await getTilopayToken()
 
     const res = await fetch(`${TILOPAY_BASE}/api/v1/processTokenize`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${bearerToken}`,
+      },
       body: JSON.stringify({
         key,
         email: userEmail,
         redirect: 'monch://payment-callback',
         language: 'es',
+        token_version: 'v2'
       }),
     })
 
