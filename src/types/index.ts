@@ -188,8 +188,8 @@ export interface PaymentMethod {
   card_last_four: string;
   card_brand: 'visa' | 'mastercard' | 'amex' | 'discover' | 'diners' | 'other';
   card_holder_name: string | null;
-  card_expiry_month: number;
-  card_expiry_year: number;
+  card_expiry_month: number | null;
+  card_expiry_year: number | null;
   is_default: boolean;
   is_active: boolean;
   nickname: string | null;

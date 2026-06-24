@@ -68,8 +68,8 @@ export async function saveCard(params: {
   card_token: string;
   card_last_four: string;
   card_brand: CardBrand;
-  card_expiry_month: number;
-  card_expiry_year: number;
+  card_expiry_month?: number;
+  card_expiry_year?: number;
   card_holder_name?: string;
   set_as_default: boolean;
 }): Promise<PaymentMethod> {
@@ -110,15 +110,6 @@ export async function chargeSavedCard(
   return data as { success: boolean; error?: string };
 }
 
-export async function createHostedPayment(orderId: string, saveCard: boolean): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('tilopay-create-payment', {
-    body: { order_id: orderId, save_card: saveCard },
-  });
-
-  if (error) throw new Error('Failed to create hosted payment: ' + error.message);
-  if (!data?.url) throw new Error('No URL returned from server');
-  return data.url as string;
-}
 
 export async function getBusinessPayoutAccount(businessId: string): Promise<TilopayBusinessAccount | null> {
   const { data, error } = await supabase

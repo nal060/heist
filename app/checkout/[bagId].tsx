@@ -9,27 +9,22 @@ import {
   Alert,
 } from 'react-native';
 import type { ViewStyle } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius, shadows } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
 import { getBagById, createOrder } from '../../src/data';
-import { getPaymentMethods, chargeSavedCard, createHostedPayment } from '../../src/data/payments';
+import { getPaymentMethods, chargeSavedCard } from '../../src/data/payments';
 import { useAuth } from '../../src/context/AuthContext';
 import ErrorState from '../../src/components/ui/ErrorState';
 import ScreenHeader from '../../src/components/ui/ScreenHeader';
 import QuantityStepper from '../../src/components/ui/QuantityStepper';
 import BusinessLogo from '../../src/components/business/BusinessLogo';
 import Divider from '../../src/components/ui/Divider';
-import TilopayWebView from '../../src/components/payment/TilopayWebView';
 import { formatCurrency } from '../../src/utils/formatCurrency';
 import { formatPickupWindow, getPickupLabel } from '../../src/utils/formatTime';
 import type { BagWithBusiness, PaymentMethod } from '../../src/types';
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const REDIRECT_PATTERN = process.env.EXPO_PUBLIC_TILOPAY_REDIRECT_BASE ?? 'monch://payment-callback';
 
 export default function CheckoutScreen() {
   const { bagId } = useLocalSearchParams<{ bagId: string }>();
@@ -43,8 +38,6 @@ export default function CheckoutScreen() {
   const [paying, setPaying] = useState(false);
   const [selectedCard, setSelectedCard] = useState<PaymentMethod | null>(null);
   const [loadingCards, setLoadingCards] = useState(true);
-  const [webViewUrl, setWebViewUrl] = useState<string | null>(null);
-  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
 
   const loadBag = useCallback(() => {
     setLoading(true);
@@ -67,55 +60,50 @@ export default function CheckoutScreen() {
 
   useEffect(() => {
     loadBag();
-    loadCards();
-  }, [loadBag, loadCards]);
+  }, [loadBag]);
+
+  // Reload cards whenever the screen regains focus (e.g. after adding a payment method)
+  useFocusEffect(
+    useCallback(() => {
+      loadCards();
+    }, [loadCards]),
+  );
 
   const subtotal = (bag?.discounted_price ?? 0) * quantity;
   const tax = subtotal * 0.07;
   const total = subtotal + tax;
   const maxQuantity = bag ? Math.min(bag.quantity_available, 5) : 1;
+  const canPay = !loadingCards && selectedCard !== null;
 
   const handlePay = useCallback(async () => {
-    if (paying || webViewUrl !== null) return;
+    if (paying) return;
     if (!user) { Alert.alert(strings.common.error); return; }
-    if (!bag) return;
+    // A saved card is required — the pay button is disabled until one exists.
+    if (!bag || !selectedCard) return;
     setPaying(true);
     try {
       const order = await createOrder(user.id, { bagId: bag.id, quantity, subtotal, tax, total });
-
-      if (selectedCard) {
-        // Saved card path — charge immediately
-        const result = await chargeSavedCard(order.id, selectedCard.id);
-        if (result.success) {
-          router.replace(`/order-confirmation/${order.id}`);
-        } else {
-          Alert.alert(strings.checkout.paymentFailed, result.error ?? strings.checkout.paymentFailedMessage);
-          setPaying(false);
-        }
+      const result = await chargeSavedCard(order.id, selectedCard.id);
+      if (result.success) {
+        router.replace(`/order-confirmation/${order.id}`);
       } else {
-        // No saved card — open hosted payment WebView
-        const url = await createHostedPayment(order.id, true);
-        setPendingOrderId(order.id);
-        setWebViewUrl(url);
         setPaying(false);
+        // A decline often means the saved card is no longer valid — point the user
+        // to manage (remove/re-add) their payment methods.
+        Alert.alert(
+          strings.checkout.paymentFailed,
+          result.error ?? strings.checkout.paymentFailedMessage,
+          [
+            { text: strings.common.cancel, style: 'cancel' },
+            { text: strings.checkout.updatePaymentMethod, onPress: () => router.push('/payment-methods') },
+          ],
+        );
       }
     } catch (e) {
       Alert.alert(strings.common.error, (e as Error).message);
       setPaying(false);
     }
-  }, [paying, webViewUrl, user, bag, quantity, subtotal, tax, total, selectedCard, router]);
-
-  const handleWebViewSuccess = useCallback((_params: Record<string, string>) => {
-    setWebViewUrl(null);
-    if (pendingOrderId) {
-      router.replace(`/order-confirmation/${pendingOrderId}`);
-    }
-  }, [pendingOrderId, router]);
-
-  const handleWebViewCancel = useCallback(() => {
-    setWebViewUrl(null);
-    setPendingOrderId(null);
-  }, []);
+  }, [paying, user, bag, quantity, subtotal, tax, total, selectedCard, router]);
 
   const handleChangePaymentMethod = useCallback(() => {
     router.push('/payment-methods');
@@ -248,10 +236,11 @@ export default function CheckoutScreen() {
       {/* Pay Button */}
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + spacing.md }]}>
         <TouchableOpacity
-          style={[styles.payButton, paying && styles.payButtonDisabled]}
+          style={[styles.payButton, (paying || !canPay) && styles.payButtonDisabled]}
           onPress={handlePay}
-          disabled={paying}
+          disabled={paying || !canPay}
           accessibilityRole="button"
+          accessibilityState={{ disabled: paying || !canPay }}
           accessibilityLabel={strings.checkout.payButton.replace('{amount}', formatCurrency(total))}
         >
           {paying ? (
@@ -263,15 +252,6 @@ export default function CheckoutScreen() {
           )}
         </TouchableOpacity>
       </View>
-
-      {webViewUrl !== null && (
-        <TilopayWebView
-          url={webViewUrl}
-          redirectPattern={REDIRECT_PATTERN}
-          onSuccess={handleWebViewSuccess}
-          onCancel={handleWebViewCancel}
-        />
-      )}
     </View>
   );
 }

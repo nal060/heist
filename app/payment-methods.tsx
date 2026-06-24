@@ -31,7 +31,16 @@ import type { PaymentMethod, CardBrand } from '../src/types';
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const REDIRECT_PATTERN =
-  process.env.EXPO_PUBLIC_TILOPAY_REDIRECT_BASE ?? 'monch://payment-callback';
+  process.env.EXPO_PUBLIC_TILOPAY_REDIRECT_BASE ??
+  'https://xuqzaozukhhuzukagrlp.supabase.co/payment-callback';
+
+const CARD_BRANDS: CardBrand[] = ['visa', 'mastercard', 'amex', 'discover', 'diners', 'other'];
+
+// Tilopay returns brand as a free string (e.g. 'visa'); coerce to our allowed set.
+function normalizeBrand(raw?: string): CardBrand {
+  const brand = (raw ?? '').toLowerCase();
+  return (CARD_BRANDS as string[]).includes(brand) ? (brand as CardBrand) : 'other';
+}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -76,18 +85,25 @@ export default function PaymentMethodsScreen() {
 
   const handleTokenizeSuccess = useCallback(
     async (params: Record<string, string>) => {
-      if (params.error) {
-        Alert.alert(strings.common.error, params.error);
+      // Tilopay redirect params: code '1' = approved; the reusable token comes back in
+      // `token` (fallback `crd`); `last-digits`/`brand` are for display. Expiry is NOT
+      // returned. Anything else (e.g. code '57') is a failed tokenization.
+      const token = params.token || params.crd || '';
+      const approved = params.code === '1' && token !== '';
+
+      if (!approved) {
+        const message =
+          (params.description ?? '').replace(/\+/g, ' ') || strings.paymentMethods.addCardFailedMessage;
+        Alert.alert(strings.paymentMethods.addCardFailedTitle, message);
         setTokenizeUrl(null);
         return;
       }
+
       try {
         await saveCard({
-          card_token: params.card_token ?? '',
-          card_last_four: params.last_four ?? '',
-          card_brand: (params.brand ?? 'other') as CardBrand,
-          card_expiry_month: Number(params.expiry_month),
-          card_expiry_year: Number(params.expiry_year),
+          card_token: token,
+          card_last_four: params['last-digits'] ?? '',
+          card_brand: normalizeBrand(params.brand),
           set_as_default: cards.length === 0,
         });
         setTokenizeUrl(null);
@@ -231,10 +247,12 @@ export default function PaymentMethodsScreen() {
                   </View>
                 )}
               </View>
-              <Text style={styles.cardExpiry}>
-                {strings.paymentMethods.expires}{' '}
-                {item.card_expiry_month}{strings.paymentMethods.expirySeparator}{item.card_expiry_year}
-              </Text>
+              {item.card_expiry_month && item.card_expiry_year ? (
+                <Text style={styles.cardExpiry}>
+                  {strings.paymentMethods.expires}{' '}
+                  {item.card_expiry_month}{strings.paymentMethods.expirySeparator}{item.card_expiry_year}
+                </Text>
+              ) : null}
             </View>
 
             <TouchableOpacity

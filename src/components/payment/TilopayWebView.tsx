@@ -60,13 +60,23 @@ export default function TilopayWebView({
   const shouldRenderMock = IS_MOCK || url.startsWith('mock://');
 
   const handleShouldStartLoad = useCallback((request: ShouldStartLoadRequest): boolean => {
+
+    const params = parseQueryParams(request.url);
+    // TEMP DEBUG: log every navigation so we can see Tilopay's real redirect params.
+    // Remove once the tokenize redirect param names are confirmed.
+    console.log('[TilopayWebView] shouldStartLoad URL:', request.url);
+    console.log('[TilopayWebView] shouldStartLoad params:', JSON.stringify(params));
     if (request.url.startsWith(redirectPattern)) {
-      const params = parseQueryParams(request.url);
-      onSuccess(params);
+      // wp_cancel=yes means the user backed out on Tilopay's page — treat as cancel, not failure.
+      if (params.wp_cancel === 'yes') {
+        onCancel();
+      } else {
+        onSuccess(params);
+      }
       return false;
     }
     return true;
-  }, [redirectPattern, onSuccess]);
+  }, [redirectPattern, onSuccess, onCancel]);
 
   return (
     <Modal
@@ -111,6 +121,11 @@ export default function TilopayWebView({
             <WebView
               source={{ uri: url }}
               onShouldStartLoadWithRequest={handleShouldStartLoad}
+              onNavigationStateChange={(navState) => {
+                // TEMP DEBUG: backstop log in case the interceptor misses a redirect
+                // (e.g. Android HTTP 302). Remove with the logging above.
+                console.log('[TilopayWebView] navState URL:', navState.url);
+              }}
               onLoadEnd={() => setWebViewLoading(false)}
               style={styles.webView}
             />

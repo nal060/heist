@@ -150,15 +150,17 @@ serve(async (req) => {
 
     const total = payment.total as number
     const orderNumber = generateOrderNumber(order_id)
+    const currency = Deno.env.get('TILOPAY_CURRENCY') ?? 'USD'
 
-    // Real mode: call Tilopay process_cof (fee split is a separate liquidation/split call)
+    // Real mode: charge the saved token-v2 card via processRecurrentPayment.
+    // (Fee split is a separate liquidation/split call.)
     const bearerToken = await getTilopayToken()
 
     let tilopayResponse: Record<string, unknown>
     let chargeSucceeded = false
 
     try {
-      const res = await fetch(`${TILOPAY_BASE}/api/v1/process_cof`, {
+      const res = await fetch(`${TILOPAY_BASE}/api/v1/processRecurrentPayment`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -166,23 +168,25 @@ serve(async (req) => {
         },
         body: JSON.stringify({
           key: tilopayKey,
-          orderNumber,
+          card: paymentMethod.card_token,
           amount: total,
-          currency: 'CRC',
-          cardToken: paymentMethod.card_token,
-          redirect: 'monch://payment-callback',
-          language: 'es',
+          currency,
+          orderNumber,
+          capture: '1',
+          email: user.email,
+          hashVersion: 'V2',
         }),
       })
 
       tilopayResponse = await res.json()
-      chargeSucceeded = res.ok && tilopayResponse.status !== 'declined'
+      // Tilopay approves only when type is "200" and response is "1".
+      chargeSucceeded = res.ok && tilopayResponse.type === '200' && tilopayResponse.response === '1'
     } catch (networkErr) {
       tilopayResponse = { error: (networkErr as Error).message }
       chargeSucceeded = false
     }
 
-    const tilopayOrderId = tilopayResponse.orderId as string | undefined
+    const tilopayOrderId = tilopayResponse.order_id as string | undefined
 
     if (chargeSucceeded) {
       await supabase.from('payments').update({
@@ -194,9 +198,9 @@ serve(async (req) => {
       const { error: eventInsertError } = await supabase.from('tilopay_payment_events').insert({
         payment_id: payment.id,
         tilopay_order_id: tilopayOrderId ?? null,
-        event_type: 'process_cof',
+        event_type: 'process_recurrent_payment',
         parsed_status: 'approved',
-        http_endpoint: '/api/v1/process_cof',
+        http_endpoint: '/api/v1/processRecurrentPayment',
         raw_payload: tilopayResponse,
         source: 'edge_function',
       })
@@ -214,9 +218,9 @@ serve(async (req) => {
       const { error: eventInsertError } = await supabase.from('tilopay_payment_events').insert({
         payment_id: payment.id,
         tilopay_order_id: tilopayOrderId ?? null,
-        event_type: 'process_cof',
+        event_type: 'process_recurrent_payment',
         parsed_status: 'declined',
-        http_endpoint: '/api/v1/process_cof',
+        http_endpoint: '/api/v1/processRecurrentPayment',
         raw_payload: tilopayResponse,
         source: 'edge_function',
       })

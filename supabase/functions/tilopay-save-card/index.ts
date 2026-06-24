@@ -10,8 +10,8 @@ interface SaveCardBody {
   card_token: string
   card_last_four: string
   card_brand: string
-  card_expiry_month: number
-  card_expiry_year: number
+  card_expiry_month?: number
+  card_expiry_year?: number
   card_holder_name?: string
   set_as_default: boolean
 }
@@ -43,6 +43,7 @@ serve(async (req) => {
     }
 
     const body: SaveCardBody = await req.json()
+    console.log(body)
     const {
       card_token,
       card_last_four,
@@ -73,8 +74,8 @@ serve(async (req) => {
         card_token,
         card_last_four,
         card_brand,
-        card_expiry_month,
-        card_expiry_year,
+        card_expiry_month: card_expiry_month ?? null,
+        card_expiry_year: card_expiry_year ?? null,
         card_holder_name: card_holder_name ?? null,
         is_default: set_as_default,
         is_active: true,

@@ -7,6 +7,10 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+// HTTPS sentinel the TilopayWebView intercepts; must match EXPO_PUBLIC_TILOPAY_REDIRECT_BASE.
+const TILOPAY_REDIRECT_URL =
+  Deno.env.get('TILOPAY_REDIRECT_URL') ?? 'https://xuqzaozukhhuzukagrlp.supabase.co/payment-callback'
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -43,19 +47,30 @@ serve(async (req) => {
     const userEmail = user.email!
     const bearerToken = await getTilopayToken()
 
+    // Tilopay requires first/last name for the cardholder. Pull from the consumer profile,
+    // falling back to the email local part so neither field is ever empty.
+    const { data: profile } = await supabase
+      .from('consumer_profiles')
+      .select('first_name, last_name')
+      .eq('user_id', user.id)
+      .maybeSingle()
+    const firstName = profile?.first_name?.trim() || userEmail.split('@')[0]
+    const lastName = profile?.last_name?.trim() || firstName
+
     const res = await fetch(`${TILOPAY_BASE}/api/v1/processTokenize`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${bearerToken}`,
       },
-      //TODO: first and last name fields are required??
       body: JSON.stringify({
         key,
         email: userEmail,
-        redirect: 'monch://payment-callback',
+        firstName,
+        lastName,
+        redirect: TILOPAY_REDIRECT_URL,
         language: 'es',
-        token_version: 'v2'
+        token_version: 'v2',
       }),
     })
 

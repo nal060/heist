@@ -12,16 +12,24 @@ import { strings } from '../../constants/strings';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
+// Mirror Tilopay's real tokenize redirect params (see TilopayWebView capture).
 const MOCK_SUCCESS_PARAMS: Record<string, string> = {
-  card_token: 'MOCK_TOKEN_abc123',
-  last_four: '1111',
+  code: '1',
+  description: 'Transaccion aprobada',
+  tokenize: '1',
+  token: 'MOCK_TOKEN_abc123',
+  crd: 'MOCK_TOKEN_abc123',
+  'last-digits': '1111',
   brand: 'visa',
-  expiry_month: '12',
-  expiry_year: '2028',
+  order: 'TOK-MOCK-0001',
+  'tilopay-transaction': 'MOCK-TX-1',
 };
 
 const MOCK_ERROR_PARAMS: Record<string, string> = {
-  error: 'card_declined',
+  code: '57',
+  description: 'Not permitted to client',
+  tokenize: '0',
+  token: '',
 };
 
 const SIMULATION_DELAY_MS = 2000;

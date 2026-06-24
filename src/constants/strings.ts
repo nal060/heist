@@ -85,8 +85,9 @@ export const strings = {
     processing: 'Procesando pago...',
     payButton: 'Pagar {amount}',
     paymentFailed: 'Pago fallido',
-    paymentFailedMessage: 'No se pudo procesar el pago. Intenta de nuevo.',
+    paymentFailedMessage: 'No se pudo procesar el pago. Es posible que tu tarjeta ya no sea válida; elimínala y vuelve a agregarla.',
     tryAgain: 'Intentar de nuevo',
+    updatePaymentMethod: 'Actualizar método de pago',
   },
 
   // Order confirmation
@@ -704,6 +705,8 @@ export const strings = {
     maskedPrefix: '•••• ',
     addingCard: 'Agregando tarjeta...',
     removingCard: 'Eliminando tarjeta...',
+    addCardFailedTitle: 'No se pudo agregar la tarjeta',
+    addCardFailedMessage: 'No se pudo guardar tu tarjeta. Intenta de nuevo o usa otra tarjeta.',
   },
 
   mockCardForm: {
