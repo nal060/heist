@@ -83,7 +83,8 @@ export default function CheckoutScreen() {
     if (!bag || !selectedCard) return;
     setPaying(true);
     try {
-      const order = await createOrder(user.id, { bagId: bag.id, quantity, subtotal, tax, total });
+      // Amounts shown above are display-only; the server recomputes them authoritatively.
+      const order = await createOrder({ bagId: bag.id, quantity });
       const result = await chargeSavedCard(order.id, selectedCard.id);
       if (result.success) {
         router.replace(`/order-confirmation/${order.id}`);
@@ -104,7 +105,7 @@ export default function CheckoutScreen() {
       Alert.alert(strings.common.error, (e as Error).message);
       setPaying(false);
     }
-  }, [paying, user, bag, quantity, subtotal, tax, total, selectedCard, router]);
+  }, [paying, user, bag, quantity, selectedCard, router]);
 
   const handleChangePaymentMethod = useCallback(() => {
     router.push('/payment-methods');

@@ -340,11 +340,23 @@ export async function getBusinessOrders(
 }
 
 export async function cancelOrder(orderId: string): Promise<void> {
-  const { error } = await supabase
+  // Cancel only if still reserved — this both prevents cancelling a collected order and
+  // guards against restoring stock twice on a repeated cancel.
+  const { data, error } = await supabase
     .from('orders')
-    .update({ status: 'cancelled' })
-    .eq('id', orderId);
+    .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .eq('status', 'reserved')
+    .select('surplus_bag_id, quantity')
+    .maybeSingle();
   if (error) throw new Error('No se pudo cancelar el pedido: ' + error.message);
+  if (!data?.surplus_bag_id) return;
+
+  const { error: restoreError } = await supabase.rpc('restore_bag_quantity', {
+    bag_id: data.surplus_bag_id,
+    amount: data.quantity,
+  });
+  if (restoreError) throw new Error('No se pudo restaurar el inventario: ' + restoreError.message);
 }
 
 export async function collectOrder(orderId: string): Promise<void> {
@@ -361,19 +373,30 @@ export async function collectOrder(orderId: string): Promise<void> {
  * Cancels a surplus bag and all of its reserved orders in parallel.
  */
 export async function cancelBag(bagId: string): Promise<void> {
-  const [bagRes, ordersRes] = await Promise.all([
-    supabase
-      .from('surplus_bags')
-      .update({ status: 'cancelled' })
-      .eq('id', bagId),
-    supabase
-      .from('orders')
-      .update({ status: 'cancelled' })
-      .eq('surplus_bag_id', bagId)
-      .eq('status', 'reserved'),
-  ]);
-  if (bagRes.error) throw new Error('No se pudo cancelar la bolsa: ' + bagRes.error.message);
-  if (ordersRes.error) throw new Error('No se pudieron cancelar los pedidos: ' + ordersRes.error.message);
+  // Cancel the still-reserved orders first so we can reclaim their held stock, then cancel
+  // the bag. Sequential (not parallel) because the restore total depends on what was cancelled.
+  const { data: cancelledOrders, error: ordersError } = await supabase
+    .from('orders')
+    .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+    .eq('surplus_bag_id', bagId)
+    .eq('status', 'reserved')
+    .select('quantity');
+  if (ordersError) throw new Error('No se pudieron cancelar los pedidos: ' + ordersError.message);
+
+  const { error: bagError } = await supabase
+    .from('surplus_bags')
+    .update({ status: 'cancelled' })
+    .eq('id', bagId);
+  if (bagError) throw new Error('No se pudo cancelar la bolsa: ' + bagError.message);
+
+  const restoreTotal = (cancelledOrders ?? []).reduce((sum, o) => sum + o.quantity, 0);
+  if (restoreTotal > 0) {
+    const { error: restoreError } = await supabase.rpc('restore_bag_quantity', {
+      bag_id: bagId,
+      amount: restoreTotal,
+    });
+    if (restoreError) throw new Error('No se pudo restaurar el inventario: ' + restoreError.message);
+  }
 }
 
 // ─── Business bag detail ──────────────────────────────────────────────────────

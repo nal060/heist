@@ -1,5 +1,4 @@
   import { supabase } from '../lib/supabase';
-  import { roundMoney } from '../utils/formatCurrency';
   import type {
     BagWithBusiness,
     Business,
@@ -309,82 +308,28 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
 
   // ─── Order creation ─────────────────────────────────────────────────────────
 
-  function generatePickupCode(): string {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let code = '';
-    for (let i = 0; i < 6; i++) {
-      code += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return code;
-  }
-
   export interface CreateOrderInput {
     bagId: string;
     quantity: number;
-    subtotal: number;
-    tax: number;
-    total: number;
   }
 
-  export async function createOrder(userId: string, input: CreateOrderInput): Promise<Order> {
-    // Fetch bag to get pickup times
-    const { data: bag, error: bagError } = await supabase
-      .from('surplus_bags')
-      .select('pickup_start_time, pickup_end_time, date, quantity_available')
-      .eq('id', input.bagId)
-      .single();
-
-    if (bagError || !bag) throw new Error('No se pudo obtener la bolsa.');
-    if (bag.quantity_available < input.quantity) throw new Error('No hay suficientes bolsas disponibles.');
-
-    // Money is stored in whole cents — never persist sub-cent precision from the caller.
-    const subtotal = roundMoney(input.subtotal);
-    const tax = roundMoney(input.tax);
-    const total = roundMoney(input.total);
-
-    const pickupCode = generatePickupCode();
-    const today = new Date().toISOString().split('T')[0];
-
-    // Insert order
-    const { data: order, error: orderError } = await supabase
-      .from('orders')
-      .insert({
-        user_id: userId,
-        surplus_bag_id: input.bagId,
-        quantity: input.quantity,
-        total_price: total,
-        pickup_code: pickupCode,
-        pickup_start_time: bag.pickup_start_time,
-        pickup_end_time: bag.pickup_end_time,
-        pickup_date: bag.date || today,
-        status: 'reserved',
-        reserved_at: new Date().toISOString(),
-      })
-      .select()
-      .single();
-
-    if (orderError) throw new Error('No se pudo crear el pedido: ' + orderError.message);
-
-    // Create payment record as pending — completed by tilopay-charge-saved Edge Function
-    const { error: paymentError } = await supabase
-      .from('payments')
-      .insert({
-        order_id: order.id,
-        total: total,
-        subtotal: subtotal,
-        payment_method: 'tilopay',
-        payment_status: 'pending',
-        breakdown: { subtotal: subtotal, tax: tax },
-      });
-    if (paymentError) throw new Error('No se pudo registrar el pago: ' + paymentError.message);
-
-    // Decrement quantity_available
-    await supabase.rpc('decrement_bag_quantity', {
-      bag_id: input.bagId,
-      amount: input.quantity,
+  // The server (create_order RPC) is authoritative: it reads the price, computes subtotal/
+  // tax/total, atomically reserves stock, and inserts the order + pending payment in one
+  // transaction. The client sends only the bag and quantity — never any money amount.
+  export async function createOrder(input: CreateOrderInput): Promise<Order> {
+    const { data, error } = await supabase.rpc('create_order', {
+      p_bag_id: input.bagId,
+      p_quantity: input.quantity,
     });
 
-    return order as Order;
+    if (error) {
+      if (error.message.includes('SOLD_OUT')) {
+        throw new Error('No hay suficientes bolsas disponibles.');
+      }
+      throw new Error('No se pudo crear el pedido: ' + error.message);
+    }
+
+    return data as Order;
   }
 
   export async function getOrderById(orderId: string): Promise<OrderWithDetails | null> {
