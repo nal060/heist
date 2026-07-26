@@ -101,9 +101,14 @@ export async function requestTokenizationUrl(): Promise<string> {
 export async function chargeSavedCard(
   orderId: string,
   paymentMethodId: string,
+  idempotencyKey: string,
 ): Promise<{ success: boolean; error?: string }> {
   const { data, error } = await supabase.functions.invoke('tilopay-charge-saved', {
-    body: { order_id: orderId, payment_method_id: paymentMethodId },
+    body: {
+      order_id: orderId,
+      payment_method_id: paymentMethodId,
+      idempotency_key: idempotencyKey,
+    },
   });
 
   if (error) throw new Error('Failed to charge card: ' + error.message);

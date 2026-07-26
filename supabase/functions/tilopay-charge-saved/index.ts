@@ -12,6 +12,7 @@ const corsHeaders = {
 interface ChargeSavedBody {
   order_id: string
   payment_method_id: string
+  idempotency_key: string
 }
 
 const json = (status: number, body: unknown) =>
@@ -38,7 +39,8 @@ serve(async (req) => {
     )
     if (authError || !user) return json(401, { error: 'Unauthorized' })
 
-    const { order_id, payment_method_id }: ChargeSavedBody = await req.json()
+    const { order_id, payment_method_id, idempotency_key }: ChargeSavedBody = await req.json()
+    if (!idempotency_key) return json(400, { error: 'Missing idempotency_key' })
 
     // ─── Mock fast-path ────────────────────────────────────────────────────────
     if (IS_MOCK) {
@@ -136,6 +138,53 @@ serve(async (req) => {
         })
         if (error) console.error(`Failed to insert tilopay_payment_events (${evt.parsed_status}):`, error.message)
       },
+
+      async claimIdempotency({ key, orderId, userId, paymentId }) {
+        // Atomic claim: a unique insert wins the right to charge. Postgres rejects a
+        // duplicate key (23505), at which point we read the existing row to decide.
+        const { data: inserted, error: insertErr } = await supabase
+          .from('payment_idempotency_keys')
+          .insert({
+            idempotency_key: key,
+            order_id: orderId,
+            user_id: userId,
+            payment_id: paymentId,
+            attempt_status: 'in_flight',
+          })
+          .select('id')
+          .maybeSingle()
+
+        if (!insertErr && inserted) return { status: 'claimed' }
+
+        const { data: existing } = await supabase
+          .from('payment_idempotency_keys')
+          .select('attempt_status, tilopay_order_id')
+          .eq('idempotency_key', key)
+          .maybeSingle()
+
+        // Insert failed for a reason other than an existing row — surface it.
+        if (!existing) throw new Error(insertErr?.message ?? 'Failed to claim idempotency key')
+
+        if (existing.attempt_status === 'succeeded') {
+          return { status: 'succeeded', tilopayOrderId: existing.tilopay_order_id ?? null }
+        }
+        if (existing.attempt_status === 'failed') return { status: 'failed' }
+        // in_flight / timed_out → a charge is (or was) already running for this key.
+        // Phase 4 reconciliation resolves a timed_out key against Tilopay.
+        return { status: 'in_flight' }
+      },
+
+      async resolveIdempotency({ key, status, tilopayOrderId }) {
+        const { error } = await supabase
+          .from('payment_idempotency_keys')
+          .update({
+            attempt_status: status,
+            tilopay_order_id: tilopayOrderId,
+            resolved_at: new Date().toISOString(),
+          })
+          .eq('idempotency_key', key)
+        if (error) console.error(`Failed to resolve idempotency key (${status}):`, error.message)
+      },
     }
 
     const result = await handleChargeSaved(deps, {
@@ -143,6 +192,7 @@ serve(async (req) => {
       userEmail: user.email ?? null,
       orderId: order_id,
       paymentMethodId: payment_method_id,
+      idempotencyKey: idempotency_key,
     })
     return json(result.status, result.body)
   } catch (err) {

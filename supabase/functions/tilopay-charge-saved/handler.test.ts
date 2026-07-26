@@ -3,6 +3,7 @@ import {
   handleChargeSaved,
   type ChargeDeps,
   type ChargeSavedInput,
+  type IdempotencyOutcome,
 } from './handler.ts';
 
 // Documented Tilopay bodies (see tilopay-logic.test.ts).
@@ -14,6 +15,7 @@ const INPUT: ChargeSavedInput = {
   userEmail: 'a@b.com',
   orderId: 'order1',
   paymentMethodId: 'pm1',
+  idempotencyKey: 'idem-1',
 };
 
 // Full happy-path deps; override per test. Side-effecting methods are spies so we can
@@ -35,7 +37,34 @@ function makeDeps(overrides: Partial<ChargeDeps> = {}): ChargeDeps {
     markPaymentCompleted: vi.fn(async () => {}),
     markPaymentFailed: vi.fn(async () => {}),
     insertPaymentEvent: vi.fn(async () => {}),
+    claimIdempotency: vi.fn(async (): Promise<IdempotencyOutcome> => ({ status: 'claimed' })),
+    resolveIdempotency: vi.fn(async () => {}),
     ...overrides,
+  };
+}
+
+// A fake that emulates the DB's UNIQUE(idempotency_key) claim: the first caller to reach it
+// for a key wins ('claimed'); later callers see the current state. Check-and-set is
+// synchronous, so it is atomic under JS's single-threaded model — exactly like the DB row.
+function makeIdempotencyStore() {
+  const rows = new Map<string, { attempt_status: string; tilopay_order_id: string | null }>();
+  return {
+    claim: vi.fn(async ({ key }: { key: string }): Promise<IdempotencyOutcome> => {
+      const existing = rows.get(key);
+      if (!existing) {
+        rows.set(key, { attempt_status: 'in_flight', tilopay_order_id: null });
+        return { status: 'claimed' };
+      }
+      if (existing.attempt_status === 'succeeded') {
+        return { status: 'succeeded', tilopayOrderId: existing.tilopay_order_id };
+      }
+      if (existing.attempt_status === 'failed') return { status: 'failed' };
+      return { status: 'in_flight' };
+    }),
+    resolve: vi.fn(async ({ key, status, tilopayOrderId }:
+      { key: string; status: 'succeeded' | 'failed'; tilopayOrderId: string | null }) => {
+      rows.set(key, { attempt_status: status, tilopay_order_id: tilopayOrderId });
+    }),
   };
 }
 
@@ -172,5 +201,82 @@ describe('handleChargeSaved — decline & failure paths', () => {
     const res = await handleChargeSaved(deps, INPUT);
     expect((res.body as { success: boolean }).success).toBe(false);
     expect(deps.markPaymentCompleted).not.toHaveBeenCalled();
+  });
+});
+
+describe('handleChargeSaved — idempotency (Phase 3)', () => {
+  it('claims before charging and resolves the key to succeeded on approval', async () => {
+    const deps = makeDeps();
+    await handleChargeSaved(deps, INPUT);
+
+    expect(deps.claimIdempotency).toHaveBeenCalledWith({
+      key: 'idem-1', orderId: 'order1', userId: 'user1', paymentId: 'pay1',
+    });
+    expect(deps.resolveIdempotency).toHaveBeenCalledWith({
+      key: 'idem-1', status: 'succeeded', tilopayOrderId: '12135',
+    });
+  });
+
+  it('resolves the key to failed on a decline', async () => {
+    const deps = makeDeps({ charge: vi.fn(async () => ({ httpOk: true, body: DECLINED })) });
+    await handleChargeSaved(deps, INPUT);
+    expect(deps.resolveIdempotency).toHaveBeenCalledWith({
+      key: 'idem-1', status: 'failed', tilopayOrderId: null,
+    });
+  });
+
+  it('returns 409 and does NOT charge when a claim is already in flight', async () => {
+    const deps = makeDeps({
+      claimIdempotency: vi.fn(async (): Promise<IdempotencyOutcome> => ({ status: 'in_flight' })),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+    expect(res.status).toBe(409);
+    expect(deps.charge).not.toHaveBeenCalled();
+    expect(deps.markPaymentFailed).not.toHaveBeenCalled();
+  });
+
+  it('returns the prior success without re-charging when the key already succeeded', async () => {
+    const deps = makeDeps({
+      claimIdempotency: vi.fn(
+        async (): Promise<IdempotencyOutcome> => ({ status: 'succeeded', tilopayOrderId: 'prior-9' }),
+      ),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+    expect(res).toEqual({ status: 200, body: { success: true, tilopay_order_id: 'prior-9' } });
+    expect(deps.charge).not.toHaveBeenCalled();
+    expect(deps.markPaymentCompleted).not.toHaveBeenCalled();
+  });
+
+  it('charges exactly once when two attempts race on the same idempotency key', async () => {
+    const store = makeIdempotencyStore();
+    const charge = vi.fn(async () => ({ httpOk: true, body: APPROVED }));
+    const deps = makeDeps({
+      charge,
+      claimIdempotency: store.claim,
+      resolveIdempotency: store.resolve,
+    });
+
+    const [a, b] = await Promise.all([
+      handleChargeSaved(deps, INPUT),
+      handleChargeSaved(deps, INPUT),
+    ]);
+
+    // Exactly one real charge; the loser is short-circuited (409 in-flight or the settled result).
+    expect(charge).toHaveBeenCalledTimes(1);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses).toEqual([200, 409]);
+  });
+
+  it('re-invoking after success does not charge a second time', async () => {
+    const store = makeIdempotencyStore();
+    const charge = vi.fn(async () => ({ httpOk: true, body: APPROVED }));
+    const deps = makeDeps({ charge, claimIdempotency: store.claim, resolveIdempotency: store.resolve });
+
+    const first = await handleChargeSaved(deps, INPUT);
+    const second = await handleChargeSaved(deps, INPUT);
+
+    expect(charge).toHaveBeenCalledTimes(1);
+    expect(first).toEqual({ status: 200, body: { success: true, tilopay_order_id: '12135' } });
+    expect(second).toEqual({ status: 200, body: { success: true, tilopay_order_id: '12135' } });
   });
 });

@@ -23,6 +23,7 @@ import QuantityStepper from '../../src/components/ui/QuantityStepper';
 import BusinessLogo from '../../src/components/business/BusinessLogo';
 import Divider from '../../src/components/ui/Divider';
 import { formatCurrency, roundMoney } from '../../src/utils/formatCurrency';
+import { generateIdempotencyKey } from '../../src/utils/idempotencyKey';
 import { ITBMS_RATE } from '../../src/constants/app';
 import { formatPickupWindow, getPickupLabel } from '../../src/utils/formatTime';
 import type { BagWithBusiness, PaymentMethod } from '../../src/types';
@@ -85,7 +86,9 @@ export default function CheckoutScreen() {
     try {
       // Amounts shown above are display-only; the server recomputes them authoritatively.
       const order = await createOrder({ bagId: bag.id, quantity });
-      const result = await chargeSavedCard(order.id, selectedCard.id);
+      // Fresh key per pay attempt — a retry after a decline is allowed a new charge, but a
+      // duplicate/concurrent send of THIS attempt can never charge twice.
+      const result = await chargeSavedCard(order.id, selectedCard.id, generateIdempotencyKey());
       if (result.success) {
         router.replace(`/order-confirmation/${order.id}`);
       } else {

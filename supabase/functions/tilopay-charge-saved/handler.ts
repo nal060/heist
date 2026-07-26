@@ -36,6 +36,27 @@ export interface ChargeParams {
 
 export type ParsedStatus = 'approved' | 'declined'
 
+// Result of the atomic claim-before-charge. `claimed` = we own this charge and must proceed;
+// the others are short-circuits that must NOT re-charge.
+export type IdempotencyOutcome =
+  | { status: 'claimed' }
+  | { status: 'in_flight' }
+  | { status: 'succeeded'; tilopayOrderId: string | null }
+  | { status: 'failed' }
+
+export interface ClaimIdempotencyInput {
+  key: string
+  orderId: string
+  userId: string
+  paymentId: string
+}
+
+export interface ResolveIdempotencyInput {
+  key: string
+  status: 'succeeded' | 'failed'
+  tilopayOrderId: string | null
+}
+
 export interface PaymentEvent {
   payment_id: string
   tilopay_order_id: string | null
@@ -53,6 +74,8 @@ export interface ChargeDeps {
   markPaymentCompleted(orderId: string, tilopayOrderId: string | null): Promise<void>
   markPaymentFailed(orderId: string): Promise<void>
   insertPaymentEvent(evt: PaymentEvent): Promise<void>
+  claimIdempotency(input: ClaimIdempotencyInput): Promise<IdempotencyOutcome>
+  resolveIdempotency(input: ResolveIdempotencyInput): Promise<void>
   generateOrderNumber(orderId: string): string
   currency: string
 }
@@ -62,6 +85,7 @@ export interface ChargeSavedInput {
   userEmail: string | null
   orderId: string
   paymentMethodId: string
+  idempotencyKey: string
 }
 
 export interface HandlerResult {
@@ -112,7 +136,27 @@ export async function handleChargeSaved(
     return { status: 422, body: { error: 'Business Tilopay account not active' } }
   }
 
-  // 6. Charge the saved card.
+  // 6. Claim the idempotency key — the atomic double-charge guard. A unique insert wins the
+  //    right to charge; a conflict means this exact attempt is already running or resolved,
+  //    so we return that outcome instead of charging again. This is what actually closes the
+  //    concurrency race; the payment_status check above stays only as cheap defense in depth.
+  const claim = await deps.claimIdempotency({
+    key: input.idempotencyKey,
+    orderId: input.orderId,
+    userId: input.userId,
+    paymentId: payment.id,
+  })
+  if (claim.status === 'in_flight') {
+    return { status: 409, body: { error: 'A charge for this order is already in progress' } }
+  }
+  if (claim.status === 'succeeded') {
+    return { status: 200, body: { success: true, tilopay_order_id: claim.tilopayOrderId } }
+  }
+  if (claim.status === 'failed') {
+    return { status: 200, body: { success: false, error: 'Charge failed' } }
+  }
+
+  // 7. Charge the saved card.
   const orderNumber = deps.generateOrderNumber(input.orderId)
   const { httpOk, body } = await deps.charge({
     card: paymentMethod.card_token,
@@ -132,6 +176,7 @@ export async function handleChargeSaved(
       parsed_status: 'approved',
       raw_payload: body,
     })
+    await deps.resolveIdempotency({ key: input.idempotencyKey, status: 'succeeded', tilopayOrderId })
     return { status: 200, body: { success: true, tilopay_order_id: tilopayOrderId } }
   }
 
@@ -142,5 +187,6 @@ export async function handleChargeSaved(
     parsed_status: 'declined',
     raw_payload: body,
   })
+  await deps.resolveIdempotency({ key: input.idempotencyKey, status: 'failed', tilopayOrderId })
   return { status: 200, body: { success: false, error: errorMessage ?? 'Charge failed' } }
 }

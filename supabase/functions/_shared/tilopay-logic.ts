@@ -143,9 +143,11 @@ export function parseLoginResponse(body: Record<string, unknown>): LoginResult {
 
 // ─── Order number ─────────────────────────────────────────────────────────────
 
-// `now` is injectable so tests are deterministic.
-export function generateOrderNumber(orderId: string, now: number = Date.now()): string {
-  return `HEIST-${orderId}-${now}`;
+// Deterministic: one order → one order number. Tilopay dedups by orderNumber, and the
+// reconciliation `consult` call (Phase 4) reconstructs it from the order id to find the
+// transaction — both of which require it to be stable, not time-varying.
+export function generateOrderNumber(orderId: string): string {
+  return `HEIST-${orderId}`;
 }
 
 // ─── Tokenization (processTokenize) ───────────────────────────────────────────

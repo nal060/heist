@@ -229,8 +229,9 @@ describe('token lifecycle', () => {
 });
 
 describe('generateOrderNumber', () => {
-  it('is deterministic with an injected clock', () => {
-    expect(generateOrderNumber('abc', 1234)).toBe('HEIST-abc-1234');
+  it('is deterministic — one order id always maps to the same order number', () => {
+    expect(generateOrderNumber('abc')).toBe('HEIST-abc');
+    expect(generateOrderNumber('abc')).toBe(generateOrderNumber('abc'));
   });
 });
 
