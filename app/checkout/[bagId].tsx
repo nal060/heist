@@ -22,7 +22,8 @@ import ScreenHeader from '../../src/components/ui/ScreenHeader';
 import QuantityStepper from '../../src/components/ui/QuantityStepper';
 import BusinessLogo from '../../src/components/business/BusinessLogo';
 import Divider from '../../src/components/ui/Divider';
-import { formatCurrency } from '../../src/utils/formatCurrency';
+import { formatCurrency, roundMoney } from '../../src/utils/formatCurrency';
+import { ITBMS_RATE } from '../../src/constants/app';
 import { formatPickupWindow, getPickupLabel } from '../../src/utils/formatTime';
 import type { BagWithBusiness, PaymentMethod } from '../../src/types';
 
@@ -69,9 +70,9 @@ export default function CheckoutScreen() {
     }, [loadCards]),
   );
 
-  const subtotal = (bag?.discounted_price ?? 0) * quantity;
-  const tax = subtotal * 0.07;
-  const total = subtotal + tax;
+  const subtotal = roundMoney((bag?.discounted_price ?? 0) * quantity);
+  const tax = roundMoney(subtotal * ITBMS_RATE);
+  const total = roundMoney(subtotal + tax);
   const maxQuantity = bag ? Math.min(bag.quantity_available, 5) : 1;
   const canPay = !loadingCards && selectedCard !== null;
 

@@ -1,4 +1,5 @@
   import { supabase } from '../lib/supabase';
+  import { roundMoney } from '../utils/formatCurrency';
   import type {
     BagWithBusiness,
     Business,
@@ -336,6 +337,11 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
     if (bagError || !bag) throw new Error('No se pudo obtener la bolsa.');
     if (bag.quantity_available < input.quantity) throw new Error('No hay suficientes bolsas disponibles.');
 
+    // Money is stored in whole cents — never persist sub-cent precision from the caller.
+    const subtotal = roundMoney(input.subtotal);
+    const tax = roundMoney(input.tax);
+    const total = roundMoney(input.total);
+
     const pickupCode = generatePickupCode();
     const today = new Date().toISOString().split('T')[0];
 
@@ -346,7 +352,7 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
         user_id: userId,
         surplus_bag_id: input.bagId,
         quantity: input.quantity,
-        total_price: input.total,
+        total_price: total,
         pickup_code: pickupCode,
         pickup_start_time: bag.pickup_start_time,
         pickup_end_time: bag.pickup_end_time,
@@ -364,11 +370,11 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
       .from('payments')
       .insert({
         order_id: order.id,
-        total: input.total,
-        subtotal: input.subtotal,
+        total: total,
+        subtotal: subtotal,
         payment_method: 'tilopay',
         payment_status: 'pending',
-        breakdown: { subtotal: input.subtotal, tax: input.tax },
+        breakdown: { subtotal: subtotal, tax: tax },
       });
     if (paymentError) throw new Error('No se pudo registrar el pago: ' + paymentError.message);
 

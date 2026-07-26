@@ -43,7 +43,7 @@ serve(async (req) => {
     }
 
     const body: SaveCardBody = await req.json()
-    console.log(body)
+    
     const {
       card_token,
       card_last_four,
