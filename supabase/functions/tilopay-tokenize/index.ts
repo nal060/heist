@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { TILOPAY_BASE, IS_MOCK, getTilopayToken } from '../_shared/tilopay.ts'
+import { parseTokenizeResponse } from '../_shared/tilopay-logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -79,8 +80,9 @@ serve(async (req) => {
     }
 
     const json = await res.json()
+    const { url } = parseTokenizeResponse(json)
 
-    return new Response(JSON.stringify({ url: json.url }), {
+    return new Response(JSON.stringify({ url }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (err) {

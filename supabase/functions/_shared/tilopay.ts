@@ -1,4 +1,8 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { computeExpiresAt, parseLoginResponse, tokenIsFresh } from './tilopay-logic.ts'
+
+// Re-exported so existing callers keep importing it from here.
+export { generateOrderNumber } from './tilopay-logic.ts'
 
 export const TILOPAY_BASE = 'https://app.tilopay.com'
 
@@ -38,20 +42,16 @@ async function loginAndStore(): Promise<{ accessToken: string; expiresAt: number
   }
 
   const json = await res.json()
-  const accessToken = json.access_token as string | undefined
-  const expiresIn = json.expires_in as number | undefined
-  if (!accessToken || !expiresIn) {
-    throw new Error('Tilopay login response missing access_token or expires_in')
-  }
+  const { accessToken, tokenType, expiresIn } = parseLoginResponse(json)
 
-  const expiresAt = Date.now() + expiresIn * 1000 - EXPIRY_BUFFER_MS
+  const expiresAt = computeExpiresAt(expiresIn, Date.now(), EXPIRY_BUFFER_MS)
 
   const { error } = await getServiceClient()
     .from('tilopay_auth_token')
     .upsert({
       id: true,
       access_token: accessToken,
-      token_type: (json.token_type as string) ?? 'bearer',
+      token_type: tokenType,
       expires_at: new Date(expiresAt).toISOString(),
       updated_at: new Date().toISOString(),
     })
@@ -66,7 +66,7 @@ export async function getTilopayToken(): Promise<string> {
 
   const now = Date.now()
 
-  if (memoToken && memoToken.expiresAt > now) {
+  if (memoToken && tokenIsFresh(memoToken.expiresAt, now)) {
     return memoToken.accessToken
   }
 
@@ -79,7 +79,7 @@ export async function getTilopayToken(): Promise<string> {
 
   if (data) {
     const expiresAt = new Date(data.expires_at).getTime()
-    if (expiresAt > now) {
+    if (tokenIsFresh(expiresAt, now)) {
       memoToken = { accessToken: data.access_token, expiresAt }
       return data.access_token
     }
@@ -88,8 +88,4 @@ export async function getTilopayToken(): Promise<string> {
   const fresh = await loginAndStore()
   memoToken = fresh
   return fresh.accessToken
-}
-
-export function generateOrderNumber(orderId: string): string {
-  return `HEIST-${orderId}-${Date.now()}`
 }

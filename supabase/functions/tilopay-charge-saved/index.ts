@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { TILOPAY_BASE, IS_MOCK, getTilopayToken, generateOrderNumber } from '../_shared/tilopay.ts'
+import { buildRecurrentPaymentBody, parseChargeResult } from '../_shared/tilopay-logic.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -156,8 +157,8 @@ serve(async (req) => {
     // (Fee split is a separate liquidation/split call.)
     const bearerToken = await getTilopayToken()
 
-    let tilopayResponse: Record<string, unknown>
-    let chargeSucceeded = false
+    let tilopayResponse: Record<string, unknown> = {}
+    let httpOk = false
 
     try {
       const res = await fetch(`${TILOPAY_BASE}/api/v1/processRecurrentPayment`, {
@@ -166,29 +167,26 @@ serve(async (req) => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${bearerToken}`,
         },
-        body: JSON.stringify({
+        body: JSON.stringify(buildRecurrentPaymentBody({
           key: tilopayKey,
           card: paymentMethod.card_token,
           amount: total,
           currency,
           orderNumber,
-          capture: '1',
           email: user.email,
-          hashVersion: 'V2',
-        }),
+        })),
       })
 
+      httpOk = res.ok
       tilopayResponse = await res.json()
-      // Tilopay approves only when type is "200" and response is "1".
-      chargeSucceeded = res.ok && tilopayResponse.type === '200' && tilopayResponse.response === '1'
     } catch (networkErr) {
       tilopayResponse = { error: (networkErr as Error).message }
-      chargeSucceeded = false
+      httpOk = false
     }
 
-    const tilopayOrderId = tilopayResponse.order_id as string | undefined
+    const { approved, tilopayOrderId, errorMessage } = parseChargeResult(httpOk, tilopayResponse)
 
-    if (chargeSucceeded) {
+    if (approved) {
       await supabase.from('payments').update({
         payment_status: 'completed',
         tilopay_order_id: tilopayOrderId ?? null,
@@ -226,9 +224,7 @@ serve(async (req) => {
       })
       if (eventInsertError) console.error('Failed to insert tilopay_payment_events (failed):', eventInsertError.message)
 
-      const errorMsg = (tilopayResponse.message ?? tilopayResponse.error ?? 'Charge failed') as string
-
-      return new Response(JSON.stringify({ success: false, error: errorMsg }), {
+      return new Response(JSON.stringify({ success: false, error: errorMessage }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
