@@ -26,7 +26,8 @@ import {
   setDefaultPaymentMethod,
 } from '../src/data/payments';
 import { useAuth } from '../src/context/AuthContext';
-import type { PaymentMethod, CardBrand } from '../src/types';
+import { parseTokenizeRedirect } from '../src/utils/tilopayRedirect';
+import type { PaymentMethod } from '../src/types';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -34,13 +35,6 @@ const REDIRECT_PATTERN =
   process.env.EXPO_PUBLIC_TILOPAY_REDIRECT_BASE ??
   'https://xuqzaozukhhuzukagrlp.supabase.co/payment-callback';
 
-const CARD_BRANDS: CardBrand[] = ['visa', 'mastercard', 'amex', 'discover', 'diners', 'other'];
-
-// Tilopay returns brand as a free string (e.g. 'visa'); coerce to our allowed set.
-function normalizeBrand(raw?: string): CardBrand {
-  const brand = (raw ?? '').toLowerCase();
-  return (CARD_BRANDS as string[]).includes(brand) ? (brand as CardBrand) : 'other';
-}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -85,16 +79,13 @@ export default function PaymentMethodsScreen() {
 
   const handleTokenizeSuccess = useCallback(
     async (params: Record<string, string>) => {
-      // Tilopay redirect params: code '1' = approved; the reusable token comes back in
-      // `token` (fallback `crd`); `last-digits`/`brand` are for display. Expiry is NOT
-      // returned. Anything else (e.g. code '57') is a failed tokenization.
-      const token = params.token || params.crd || '';
-      const approved = params.code === '1' && token !== '';
+      const { approved, token, cardLastFour, cardBrand, errorMessage } = parseTokenizeRedirect(
+        params,
+        strings.paymentMethods.addCardFailedMessage,
+      );
 
       if (!approved) {
-        const message =
-          (params.description ?? '').replace(/\+/g, ' ') || strings.paymentMethods.addCardFailedMessage;
-        Alert.alert(strings.paymentMethods.addCardFailedTitle, message);
+        Alert.alert(strings.paymentMethods.addCardFailedTitle, errorMessage ?? strings.paymentMethods.addCardFailedMessage);
         setTokenizeUrl(null);
         return;
       }
@@ -102,8 +93,8 @@ export default function PaymentMethodsScreen() {
       try {
         await saveCard({
           card_token: token,
-          card_last_four: params['last-digits'] ?? '',
-          card_brand: normalizeBrand(params.brand),
+          card_last_four: cardLastFour,
+          card_brand: cardBrand,
           set_as_default: cards.length === 0,
         });
         setTokenizeUrl(null);

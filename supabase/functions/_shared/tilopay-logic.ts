@@ -66,6 +66,53 @@ export function buildRecurrentPaymentBody(p: RecurrentPaymentParams): Record<str
   };
 }
 
+// Minimal fetch shape so this stays dependency-free and easy to fake in tests. The global
+// `fetch` is assignable to it.
+export type FetchLike = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string },
+) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+
+// Assembles and performs the real processRecurrentPayment request. `fetchFn` is injected so a
+// contract test can assert the exact request (url/method/headers/body) while returning the
+// documented responses — exercising the real request assembly and response handling.
+export async function performTilopayCharge(
+  fetchFn: FetchLike,
+  args: {
+    base: string;
+    bearerToken: string;
+    key: string;
+    card: string;
+    amount: number | string;
+    currency: string;
+    orderNumber: string;
+    email?: string | null;
+  },
+): Promise<{ httpOk: boolean; body: Record<string, unknown> }> {
+  try {
+    const res = await fetchFn(`${args.base}/api/v1/processRecurrentPayment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${args.bearerToken}`,
+      },
+      body: JSON.stringify(
+        buildRecurrentPaymentBody({
+          key: args.key,
+          card: args.card,
+          amount: args.amount,
+          currency: args.currency,
+          orderNumber: args.orderNumber,
+          email: args.email,
+        }),
+      ),
+    });
+    return { httpOk: res.ok, body: (await res.json()) as Record<string, unknown> };
+  } catch (networkErr) {
+    return { httpOk: false, body: { error: (networkErr as Error).message } };
+  }
+}
+
 // ─── Auth token lifecycle (login) ─────────────────────────────────────────────
 
 // The "safe to use until" instant: real expiry minus a buffer so the token never dies

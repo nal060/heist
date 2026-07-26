@@ -1,7 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { serve } from 'https://deno.land/std@0.208.0/http/server.ts'
 import { TILOPAY_BASE, IS_MOCK, getTilopayToken, generateOrderNumber } from '../_shared/tilopay.ts'
-import { buildRecurrentPaymentBody, parseChargeResult } from '../_shared/tilopay-logic.ts'
+import { performTilopayCharge } from '../_shared/tilopay-logic.ts'
+import { handleChargeSaved, type ChargeDeps } from './handler.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,6 +14,12 @@ interface ChargeSavedBody {
   payment_method_id: string
 }
 
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -20,25 +27,16 @@ serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     const tilopayKey = Deno.env.get('TILOPAY_KEY')!
+    const currency = Deno.env.get('TILOPAY_CURRENCY') ?? 'USD'
 
     const authHeader = req.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
+    if (!authHeader) return json(401, { error: 'Unauthorized' })
 
     const supabase = createClient(supabaseUrl, serviceRoleKey)
     const { data: { user }, error: authError } = await supabase.auth.getUser(
-      authHeader.replace('Bearer ', '')
+      authHeader.replace('Bearer ', ''),
     )
-    if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
+    if (authError || !user) return json(401, { error: 'Unauthorized' })
 
     const { order_id, payment_method_id }: ChargeSavedBody = await req.json()
 
@@ -51,187 +49,103 @@ serve(async (req) => {
         tilopay_order_id: mockTilopayOrderId,
         updated_at: new Date().toISOString(),
       }).eq('order_id', order_id)
-      return new Response(JSON.stringify({ success: true, tilopay_order_id: mockTilopayOrderId }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return json(200, { success: true, tilopay_order_id: mockTilopayOrderId })
     }
 
-    // Fetch payment method server-side to get the card_token (never exposed to client)
-    const { data: paymentMethod, error: pmError } = await supabase
-      .from('payment_methods')
-      .select('id, user_id, card_token, is_active')
-      .eq('id', payment_method_id)
-      .eq('is_active', true)
-      .single()
+    // Wire the real Supabase / Tilopay IO into the injectable handler.
+    const deps: ChargeDeps = {
+      currency,
+      generateOrderNumber,
 
-    if (pmError || !paymentMethod) {
-      return new Response(JSON.stringify({ error: 'Payment method not found or inactive' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      async getPaymentMethod(id) {
+        const { data } = await supabase
+          .from('payment_methods')
+          .select('id, user_id, card_token, is_active')
+          .eq('id', id)
+          .eq('is_active', true)
+          .single()
+        return data ?? null
+      },
+
+      async getPaymentByOrder(orderId) {
+        const { data } = await supabase
+          .from('payments')
+          .select('id, total, payment_status, tilopay_business_account_id')
+          .eq('order_id', orderId)
+          .single()
+        return data ?? null
+      },
+
+      async getOrder(orderId) {
+        const { data } = await supabase
+          .from('orders')
+          .select('surplus_bag_id, user_id')
+          .eq('id', orderId)
+          .single()
+        return data ?? null
+      },
+
+      async getBusinessIdForBag(bagId) {
+        const { data } = await supabase
+          .from('surplus_bags')
+          .select('business_id')
+          .eq('id', bagId)
+          .single()
+        return data?.business_id ?? null
+      },
+
+      async getActiveTilopayAccountId(businessId) {
+        const { data } = await supabase
+          .from('tilopay_business_accounts')
+          .select('id')
+          .eq('business_id', businessId)
+          .eq('account_status', 'active')
+          .single()
+        return data?.id ?? null
+      },
+
+      async charge(params) {
+        const bearerToken = await getTilopayToken()
+        return performTilopayCharge(fetch, { base: TILOPAY_BASE, bearerToken, key: tilopayKey, ...params })
+      },
+
+      async markPaymentCompleted(orderId, tilopayOrderId) {
+        await supabase.from('payments').update({
+          payment_status: 'completed',
+          tilopay_order_id: tilopayOrderId,
+          updated_at: new Date().toISOString(),
+        }).eq('order_id', orderId)
+      },
+
+      async markPaymentFailed(orderId) {
+        await supabase.from('payments').update({
+          payment_status: 'failed',
+          updated_at: new Date().toISOString(),
+        }).eq('order_id', orderId)
+      },
+
+      async insertPaymentEvent(evt) {
+        const { error } = await supabase.from('tilopay_payment_events').insert({
+          payment_id: evt.payment_id,
+          tilopay_order_id: evt.tilopay_order_id,
+          event_type: 'process_recurrent_payment',
+          parsed_status: evt.parsed_status,
+          http_endpoint: '/api/v1/processRecurrentPayment',
+          raw_payload: evt.raw_payload,
+          source: 'edge_function',
+        })
+        if (error) console.error(`Failed to insert tilopay_payment_events (${evt.parsed_status}):`, error.message)
+      },
     }
 
-    if (paymentMethod.user_id !== user.id) {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    // Fetch payment row → total + status for double-charge guard
-    const { data: payment, error: paymentError } = await supabase
-      .from('payments')
-      .select('id, total, payment_status, tilopay_business_account_id')
-      .eq('order_id', order_id)
-      .single()
-
-    if (paymentError || !payment) {
-      return new Response(JSON.stringify({ error: 'Payment record not found for this order' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    // Guard against double-charge
-    if (payment.payment_status === 'completed') {
-      return new Response(JSON.stringify({ error: 'This order has already been paid' }), {
-        status: 409,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    // Fetch Tilopay business account via the order → bag → business chain
-    const { data: orderRow, error: orderError } = await supabase
-      .from('orders')
-      .select('surplus_bag_id, user_id')
-      .eq('id', order_id)
-      .single()
-
-    if (orderError || !orderRow) {
-      return new Response(JSON.stringify({ error: 'Order not found' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    // Fix 2: Ensure the authenticated user owns this order
-    if (orderRow.user_id !== user.id) {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const { data: bagRow, error: bagError } = await supabase
-      .from('surplus_bags')
-      .select('business_id')
-      .eq('id', orderRow.surplus_bag_id)
-      .single()
-
-    if (bagError || !bagRow) {
-      return new Response(JSON.stringify({ error: 'Bag not found' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const { data: tilopayAccount, error: accountError } = await supabase
-      .from('tilopay_business_accounts')
-      .select('id')
-      .eq('business_id', bagRow.business_id)
-      .eq('account_status', 'active')
-      .single()
-
-    if (accountError || !tilopayAccount) {
-      return new Response(JSON.stringify({ error: 'Business Tilopay account not active' }), {
-        status: 422,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const total = payment.total as number
-    const orderNumber = generateOrderNumber(order_id)
-    const currency = Deno.env.get('TILOPAY_CURRENCY') ?? 'USD'
-
-    // Real mode: charge the saved token-v2 card via processRecurrentPayment.
-    // (Fee split is a separate liquidation/split call.)
-    const bearerToken = await getTilopayToken()
-
-    let tilopayResponse: Record<string, unknown> = {}
-    let httpOk = false
-
-    try {
-      const res = await fetch(`${TILOPAY_BASE}/api/v1/processRecurrentPayment`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${bearerToken}`,
-        },
-        body: JSON.stringify(buildRecurrentPaymentBody({
-          key: tilopayKey,
-          card: paymentMethod.card_token,
-          amount: total,
-          currency,
-          orderNumber,
-          email: user.email,
-        })),
-      })
-
-      httpOk = res.ok
-      tilopayResponse = await res.json()
-    } catch (networkErr) {
-      tilopayResponse = { error: (networkErr as Error).message }
-      httpOk = false
-    }
-
-    const { approved, tilopayOrderId, errorMessage } = parseChargeResult(httpOk, tilopayResponse)
-
-    if (approved) {
-      await supabase.from('payments').update({
-        payment_status: 'completed',
-        tilopay_order_id: tilopayOrderId ?? null,
-        updated_at: new Date().toISOString(),
-      }).eq('order_id', order_id)
-
-      const { error: eventInsertError } = await supabase.from('tilopay_payment_events').insert({
-        payment_id: payment.id,
-        tilopay_order_id: tilopayOrderId ?? null,
-        event_type: 'process_recurrent_payment',
-        parsed_status: 'approved',
-        http_endpoint: '/api/v1/processRecurrentPayment',
-        raw_payload: tilopayResponse,
-        source: 'edge_function',
-      })
-      if (eventInsertError) console.error('Failed to insert tilopay_payment_events (success):', eventInsertError.message)
-
-      return new Response(JSON.stringify({ success: true, tilopay_order_id: tilopayOrderId }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    } else {
-      await supabase.from('payments').update({
-        payment_status: 'failed',
-        updated_at: new Date().toISOString(),
-      }).eq('order_id', order_id)
-
-      const { error: eventInsertError } = await supabase.from('tilopay_payment_events').insert({
-        payment_id: payment.id,
-        tilopay_order_id: tilopayOrderId ?? null,
-        event_type: 'process_recurrent_payment',
-        parsed_status: 'declined',
-        http_endpoint: '/api/v1/processRecurrentPayment',
-        raw_payload: tilopayResponse,
-        source: 'edge_function',
-      })
-      if (eventInsertError) console.error('Failed to insert tilopay_payment_events (failed):', eventInsertError.message)
-
-      return new Response(JSON.stringify({ success: false, error: errorMessage }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-  } catch (err) {
-    return new Response(JSON.stringify({ error: (err as Error).message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    const result = await handleChargeSaved(deps, {
+      userId: user.id,
+      userEmail: user.email ?? null,
+      orderId: order_id,
+      paymentMethodId: payment_method_id,
     })
+    return json(result.status, result.body)
+  } catch (err) {
+    return json(500, { error: (err as Error).message })
   }
 })

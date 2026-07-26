@@ -1,9 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   chargeApproved,
   tilopayErrorMessage,
   parseChargeResult,
   buildRecurrentPaymentBody,
+  performTilopayCharge,
+  type FetchLike,
   computeExpiresAt,
   tokenIsFresh,
   parseLoginResponse,
@@ -137,6 +139,63 @@ describe('buildRecurrentPaymentBody', () => {
       key: 'K', card: 'c', amount: '5.00', currency: 'USD', orderNumber: 'o', email: null,
     });
     expect(body.email).toBeUndefined();
+  });
+});
+
+describe('performTilopayCharge (real request assembly, injected fetch)', () => {
+  const args = {
+    base: 'https://app.tilopay.com',
+    bearerToken: 'TKN',
+    key: 'K',
+    card: 'tok_123',
+    amount: 6.41,
+    currency: 'USD',
+    orderNumber: 'HEIST-order1',
+    email: 'a@b.com',
+  };
+
+  it('sends the documented request (url, method, auth header, body)', async () => {
+    const fetchFn = vi.fn<Parameters<FetchLike>, ReturnType<FetchLike>>(async () => ({
+      ok: true,
+      json: async () => APPROVED_CHARGE,
+    }));
+
+    const result = await performTilopayCharge(fetchFn, args);
+
+    const [url, init] = fetchFn.mock.calls[0];
+    expect(url).toBe('https://app.tilopay.com/api/v1/processRecurrentPayment');
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer TKN');
+    expect(init.headers['Content-Type']).toBe('application/json');
+    expect(JSON.parse(init.body)).toEqual({
+      key: 'K',
+      card: 'tok_123',
+      amount: 6.41,
+      currency: 'USD',
+      orderNumber: 'HEIST-order1',
+      capture: '1',
+      email: 'a@b.com',
+      hashVersion: 'V2',
+    });
+    expect(result).toEqual({ httpOk: true, body: APPROVED_CHARGE });
+  });
+
+  it('passes a declined body straight through with httpOk true', async () => {
+    const fetchFn: FetchLike = async () => ({ ok: true, json: async () => DECLINED_300 });
+    expect(await performTilopayCharge(fetchFn, args)).toEqual({ httpOk: true, body: DECLINED_300 });
+  });
+
+  it('reports httpOk false on a non-2xx HTTP status', async () => {
+    const fetchFn: FetchLike = async () => ({ ok: false, json: async () => DECLINED_400 });
+    expect(await performTilopayCharge(fetchFn, args)).toEqual({ httpOk: false, body: DECLINED_400 });
+  });
+
+  it('turns a thrown network error into httpOk false + error body', async () => {
+    const fetchFn: FetchLike = async () => { throw new Error('socket hang up'); };
+    expect(await performTilopayCharge(fetchFn, args)).toEqual({
+      httpOk: false,
+      body: { error: 'socket hang up' },
+    });
   });
 });
 
