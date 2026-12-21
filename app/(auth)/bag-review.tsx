@@ -4,6 +4,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, spacing, borderRadius } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
+import { friendlyErrorMessage } from '../../src/utils/friendlyError';
 import { useAuth } from '../../src/context/AuthContext';
 import {
   createBusiness,
@@ -108,7 +109,7 @@ export default function BagReviewScreen() {
         router.replace('/(business-tabs)');
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : strings.common.error;
+      const message = friendlyErrorMessage(err);
       setError(message);
     } finally {
       setLoading(false);

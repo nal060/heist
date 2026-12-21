@@ -22,6 +22,7 @@ import {
   type BusinessBag,
 } from '../../src/data/business';
 import { strings } from '../../src/constants/strings';
+import { friendlyErrorMessage } from '../../src/utils/friendlyError';
 
 // ─── Filter config ────────────────────────────────────────────────────────────
 
@@ -211,7 +212,7 @@ export default function BagsScreen() {
       const data = await getBusinessBags(businessId);
       setAllBags(data);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyErrorMessage(e));
     } finally {
       isRefresh ? setRefreshing(false) : setLoading(false);
     }

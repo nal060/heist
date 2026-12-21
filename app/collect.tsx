@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius, shadows } from '../src/theme';
 import { strings } from '../src/constants/strings';
+import { friendlyErrorMessage } from '../src/utils/friendlyError';
 import ScreenHeader from '../src/components/ui/ScreenHeader';
 import NoticeCard from '../src/components/ui/NoticeCard';
 import { useAuth } from '../src/context/AuthContext';
@@ -70,7 +71,7 @@ export default function CollectScreen() {
         setPreviewOrder(order);
       }
     } catch (e) {
-      setErrorMsg((e as Error).message);
+      setErrorMsg(friendlyErrorMessage(e));
       setLookupState('error');
     }
   };
@@ -84,7 +85,7 @@ export default function CollectScreen() {
       setCode('');
       setPreviewOrder(null);
     } catch (e) {
-      setErrorMsg((e as Error).message);
+      setErrorMsg(friendlyErrorMessage(e));
       setLookupState('error');
     } finally {
       setCollecting(false);

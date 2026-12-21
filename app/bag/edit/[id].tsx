@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { colors, typography, spacing, borderRadius } from '../../../src/theme';
 import { strings } from '../../../src/constants/strings';
+import { friendlyErrorMessage } from '../../../src/utils/friendlyError';
 import { getBusinessBagById, updateBagStatus } from '../../../src/data/business';
 import { updateSurplusBag, saveBagSchedule, uploadBagPhoto, deleteBagPhoto } from '../../../src/data/auth';
 import { BAG_SIZES, DAYS_OF_WEEK, type BagSize } from '../../../src/constants/app';
@@ -63,7 +64,7 @@ export default function EditBagScreen() {
       setSchedule(buildScheduleState(scheduleData));
       setPhotos(photosData.map((p) => ({ id: p.id, url: p.photo_url })));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : strings.common.error);
+      setError(friendlyErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -107,7 +108,7 @@ export default function EditBagScreen() {
       const photoUrl = await uploadBagPhoto(bag.id, uri, photos.length);
       setPhotos((prev) => [...prev, { id: `new-${Date.now()}`, url: photoUrl }]);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : strings.common.error);
+      setError(friendlyErrorMessage(err));
     } finally {
       setUploading(false);
     }
@@ -118,7 +119,7 @@ export default function EditBagScreen() {
       await deleteBagPhoto(photo.id, photo.url);
       setPhotos((prev) => prev.filter((p) => p.id !== photo.id));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : strings.common.error);
+      setError(friendlyErrorMessage(err));
     }
   };
 
@@ -131,7 +132,7 @@ export default function EditBagScreen() {
       await updateBagStatus(bag.id, newStatus);
       setBag({ ...bag, status: newStatus });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : strings.common.error);
+      setError(friendlyErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -157,7 +158,7 @@ export default function EditBagScreen() {
       ]);
       router.back();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : strings.common.error);
+      setError(friendlyErrorMessage(err));
     } finally {
       setSaving(false);
     }
