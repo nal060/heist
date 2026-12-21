@@ -81,7 +81,7 @@ serve(async (req) => {
       async getOrder(orderId) {
         const { data } = await supabase
           .from('orders')
-          .select('surplus_bag_id, user_id')
+          .select('surplus_bag_id, user_id, status')
           .eq('id', orderId)
           .single()
         return data ?? null
