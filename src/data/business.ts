@@ -1,5 +1,7 @@
 import { supabase } from '../lib/supabase';
+import { strings } from '../constants/strings';
 import { formatPickupWindow, formatTime } from '../utils/formatTime';
+import { addDays, localDateString } from '../utils/localDate';
 import type { OrderStatus, BagStatus, MerchantMonthlySettlement } from '../types';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -76,7 +78,7 @@ function formatScheduleSummary(
 }
 
 export async function getBusinessDashboard(businessId: string): Promise<BusinessDashboard> {
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateString();
 
   // Round-trip 1: profile + visible bags (active + draft)
   const [{ data: business, error: bizError }, { data: visibleBagsData, error: bagsError }] =
@@ -173,14 +175,10 @@ export interface BusinessBag {
 }
 
 function formatBagDate(dateStr: string): string {
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(today.getDate() + 1);
-  if (dateStr === today.toISOString().split('T')[0]) return 'Hoy';
-  if (dateStr === yesterday.toISOString().split('T')[0]) return 'Ayer';
-  if (dateStr === tomorrow.toISOString().split('T')[0]) return 'Mañana';
+  const now = new Date();
+  if (dateStr === localDateString(now)) return strings.bagDetail.today;
+  if (dateStr === localDateString(addDays(now, -1))) return strings.bagDetail.yesterday;
+  if (dateStr === localDateString(addDays(now, 1))) return strings.bagDetail.tomorrow;
   return dateStr;
 }
 
@@ -319,8 +317,7 @@ export async function getBusinessOrders(
     .order('reserved_at', { ascending: false });
 
   if (dateFilter === 'today') {
-    const today = new Date().toISOString().split('T')[0];
-    query = query.eq('pickup_date', today);
+    query = query.eq('pickup_date', localDateString());
   }
 
   const { data, error } = await query;

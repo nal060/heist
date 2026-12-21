@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { localDateString } from '../utils/localDate';
 import type {
   Business,
   ConsumerProfile,
@@ -233,7 +234,7 @@ interface CreateBagInput {
 }
 
 export async function createSurplusBag(input: CreateBagInput) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateString();
 
   const { data, error } = await supabase
     .from('surplus_bags')

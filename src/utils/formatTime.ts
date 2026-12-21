@@ -1,3 +1,6 @@
+import { strings } from '../constants/strings';
+import { addDays, localDateString } from './localDate';
+
 export function formatTime(time: string): string {
   const [hours, minutes] = time.split(':').map(Number);
   const period = hours >= 12 ? 'PM' : 'AM';
@@ -10,18 +13,15 @@ export function formatPickupWindow(start: string, end: string): string {
 }
 
 export function isToday(dateStr: string): boolean {
-  const today = new Date().toISOString().split('T')[0];
-  return dateStr === today;
+  return dateStr === localDateString();
 }
 
 export function isTomorrow(dateStr: string): boolean {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return dateStr === tomorrow.toISOString().split('T')[0];
+  return dateStr === localDateString(addDays(new Date(), 1));
 }
 
 export function getPickupLabel(dateStr: string): string {
-  if (isToday(dateStr)) return 'Hoy';
-  if (isTomorrow(dateStr)) return 'Manana';
+  if (isToday(dateStr)) return strings.bagDetail.today;
+  if (isTomorrow(dateStr)) return strings.bagDetail.tomorrow;
   return dateStr;
 }
