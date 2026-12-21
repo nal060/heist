@@ -4,6 +4,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { colors, typography, spacing, borderRadius } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
 import { DAYS_OF_WEEK } from '../../src/constants/app';
+import { scheduleToEntries } from '../../src/utils/schedule';
 import ScreenShell from '../../src/components/ui/ScreenShell';
 import DayScheduleEditor, { type DaySchedule } from '../../src/components/ui/DayScheduleEditor';
 import RecommendationBox from '../../src/components/ui/RecommendationBox';
@@ -75,14 +76,8 @@ export default function BagScheduleScreen() {
   };
 
   const handleContinue = () => {
-    const scheduleData = DAYS_OF_WEEK
-      .filter((d) => schedule[d.key].active)
-      .map((d, i) => ({
-        dayOfWeek: i,
-        startTime: schedule[d.key].startTime,
-        endTime: schedule[d.key].endTime,
-        isActive: true,
-      }));
+    // Shared encoding (0 = Sunday); the index in the active list saved Wed/Fri as Sun/Mon.
+    const scheduleData = scheduleToEntries(schedule);
 
     router.push({
       pathname: '/(auth)/bag-review',

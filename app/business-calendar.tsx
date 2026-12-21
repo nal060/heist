@@ -7,6 +7,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { supabase } from '../src/lib/supabase';
 import { saveBagSchedule, getBagSchedule } from '../src/data/auth';
 import { DAYS_OF_WEEK } from '../src/constants/app';
+import { buildScheduleState, scheduleToEntries } from '../src/utils/schedule';
 import type { BagPickupSchedule } from '../src/types';
 import ScreenShell from '../src/components/ui/ScreenShell';
 import DayScheduleEditor, { type DaySchedule } from '../src/components/ui/DayScheduleEditor';
@@ -59,20 +60,8 @@ export default function BusinessCalendarScreen() {
       const scheduleData = await getBagSchedule(bags[0].id);
 
       if (scheduleData.length > 0) {
-        setSchedule((prev) => {
-          const updated = { ...prev };
-          scheduleData.forEach((entry: BagPickupSchedule) => {
-            const day = DAYS_OF_WEEK[entry.day_of_week];
-            if (day) {
-              updated[day.key] = {
-                active: entry.is_active,
-                startTime: entry.start_time.slice(0, 5),
-                endTime: entry.end_time.slice(0, 5),
-              };
-            }
-          });
-          return updated;
-        });
+        // Shared encoding (0 = Sunday); indexing DAYS_OF_WEEK (Monday-first) shifted every day.
+        setSchedule(buildScheduleState(scheduleData.filter((entry: BagPickupSchedule) => entry.is_active)));
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : strings.common.error;
@@ -103,14 +92,7 @@ export default function BusinessCalendarScreen() {
     setSaving(true);
     setError(null);
     try {
-      const scheduleData = DAYS_OF_WEEK
-        .filter((d) => schedule[d.key].active)
-        .map((d) => ({
-          dayOfWeek: DAYS_OF_WEEK.indexOf(d),
-          startTime: schedule[d.key].startTime,
-          endTime: schedule[d.key].endTime,
-          isActive: true,
-        }));
+      const scheduleData = scheduleToEntries(schedule);
 
       await saveBagSchedule(bagId, scheduleData);
       router.back();
