@@ -5,7 +5,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -20,6 +20,7 @@ import Button from '../../src/components/ui/Button';
 export default function UserLocationScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { firstName, lastName } = useLocalSearchParams<{ firstName: string; lastName: string }>();
   const { user, setOnboarded } = useAuth();
   const { setLocation } = useLocation();
   const [loading, setLoading] = useState(false);
@@ -29,8 +30,7 @@ export default function UserLocationScreen() {
     if (!user) return;
 
     try {
-      const emailName = user.email?.split('@')[0] || 'Usuario';
-      await createConsumerProfile(user.id, emailName);
+      await createConsumerProfile(user.id, firstName, lastName);
       await setLocation({ name: strings.discover.defaultLocation, latitude: lat, longitude: lon });
       setOnboarded();
       router.replace('/(tabs)');
@@ -80,8 +80,7 @@ export default function UserLocationScreen() {
     setError('');
 
     try {
-      const emailName = user.email?.split('@')[0] || 'Usuario';
-      await createConsumerProfile(user.id, emailName);
+      await createConsumerProfile(user.id, firstName, lastName);
       // Mark onboarded without setting a location — the nav guard in _layout
       // will redirect to /change-location since no location is set.
       setOnboarded();
@@ -111,7 +110,7 @@ export default function UserLocationScreen() {
         <ActivityIndicator size="large" color={colors.primary[500]} style={styles.loader} />
       ) : (
         <View style={styles.footer}>
-          <PageDots total={3} current={2} />
+          <PageDots total={4} current={3} />
 
           <Button
             label={strings.userLocation.useCurrentLocation}

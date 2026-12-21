@@ -80,6 +80,14 @@ export const strings = {
     total: 'Total',
     pay: 'Pagar',
     orderSummary: 'Resumen del pedido',
+    addPaymentMethod: 'Agregar método de pago',
+    changeMethod: 'Cambiar',
+    processing: 'Procesando pago...',
+    payButton: 'Pagar {amount}',
+    paymentFailed: 'Pago fallido',
+    paymentFailedMessage: 'No se pudo procesar el pago. Es posible que tu tarjeta ya no sea válida; elimínala y vuelve a agregarla.',
+    tryAgain: 'Intentar de nuevo',
+    updatePaymentMethod: 'Actualizar método de pago',
   },
 
   // Order confirmation
@@ -216,6 +224,15 @@ export const strings = {
     other: 'Otros',
   },
 
+  // Dev-only simulate login
+  simulate: {
+    label: 'Acceso rápido',
+    consumer: 'Quiero comprar',
+    business: 'Tengo un negocio',
+    noConsumer: 'No hay consumidores en el sistema. Crea uno primero.',
+    noBusiness: 'No hay negocios en el sistema. Crea uno primero.',
+  },
+
   // Auth - Welcome
   welcome: {
     tagline: 'Rescata comida, ahorra dinero',
@@ -289,6 +306,18 @@ export const strings = {
     },
   },
 
+  // User onboarding - Name
+  userName: {
+    title: '¿CÓMO TE LLAMAS?',
+    subtitle: 'Usaremos tu nombre para personalizar tu experiencia. No podrás cambiarlo después.',
+    firstNameLabel: 'Nombre',
+    firstNamePlaceholder: 'Ej: María',
+    lastNameLabel: 'Apellido',
+    lastNamePlaceholder: 'Ej: González',
+    firstNameRequired: 'Ingresa tu nombre',
+    lastNameRequired: 'Ingresa tu apellido',
+  },
+
   // User onboarding - Location
   userLocation: {
     title: '¿Dónde quieres encontrar tus Bolsas Sorpresa?',
@@ -337,6 +366,19 @@ export const strings = {
     phoneLabel: 'Teléfono',
     phonePlaceholder: '+507 ',
     continue: 'Continuar',
+  },
+
+  // Auth - Business photo upload
+  businessPhoto: {
+    title: 'Foto de tu negocio',
+    subtitle: 'Agrega una foto del exterior o interior de tu negocio. Esto ayuda a los clientes a identificarlo fácilmente.',
+    pickFromLibrary: 'Elegir de la galería',
+    takePhoto: 'Tomar foto',
+    changePhoto: 'Cambiar foto',
+    continue: 'Continuar',
+    photoRequired: 'Agrega una foto para continuar',
+    uploading: 'Subiendo foto...',
+    googleHint: 'Encontramos esta foto de tu negocio. Puedes mantenerla o reemplazarla.',
   },
 
   // Auth - Business category selection
@@ -578,6 +620,10 @@ export const strings = {
     addressLabel: 'Dirección',
     phoneLabel: 'Teléfono',
     save: 'Guardar cambios',
+    changePhoto: 'Cambiar foto',
+    photoSheetTitle: 'Foto del negocio',
+    photoSheetLibrary: 'Galería de fotos',
+    photoSheetCamera: 'Tomar foto',
   },
 
   // Collect screen
@@ -640,5 +686,75 @@ export const strings = {
     maxPhotosAlert: 'Máximo {max} fotos permitidas.',
     permissionsTitle: 'Permisos',
     permissionsGallery: 'Se necesitan permisos para acceder a la galería.',
+    permissionsCamera: 'Se necesitan permisos para acceder a la cámara.',
+  },
+
+  paymentMethods: {
+    title: 'Métodos de pago',
+    addCard: 'Agregar tarjeta',
+    emptyTitle: 'Sin métodos de pago',
+    emptySubtitle: 'Agrega una tarjeta para pagar más rápido.',
+    defaultBadge: 'Predeterminada',
+    setDefault: 'Establecer como predeterminada',
+    deleteTitle: 'Eliminar tarjeta',
+    deleteMessage: '¿Estás seguro de que deseas eliminar esta tarjeta?',
+    deleteConfirm: 'Eliminar',
+    deleteCancel: 'Cancelar',
+    expires: 'Vence',
+    expirySeparator: '/',
+    maskedPrefix: '•••• ',
+    addingCard: 'Agregando tarjeta...',
+    removingCard: 'Eliminando tarjeta...',
+    addCardFailedTitle: 'No se pudo agregar la tarjeta',
+    addCardFailedMessage: 'No se pudo guardar tu tarjeta. Intenta de nuevo o usa otra tarjeta.',
+  },
+
+  mockCardForm: {
+    simulationBanner: 'MODO SIMULACIÓN',
+    cardNumber: 'Número de tarjeta',
+    expiry: 'Vencimiento',
+    cvv: 'CVV',
+    pay: 'Pagar',
+    saveCard: 'Guardar tarjeta',
+    simulateError: 'Simular error',
+    processing: 'Procesando...',
+  },
+
+  tilopayWebView: {
+    title: 'Pago seguro',
+  },
+
+  businessPayoutSettings: {
+    title: 'Configuración de pagos',
+    noAccountTitle: 'Cuenta no registrada',
+    noAccountSubtitle: 'Tu cuenta aún no está configurada para recibir pagos.',
+    step1: '1. Regístrate en tilopay.com',
+    step2: '2. Contacta al soporte de Heist para completar la configuración.',
+    contactSupport: 'Contactar soporte',
+    pendingTitle: 'Cuenta en revisión',
+    pendingSubtitle: 'Tu cuenta está siendo revisada. Esto puede tardar 1-3 días hábiles.',
+    activeTitle: 'Cuenta activa',
+    activeSubtitle: 'Tu cuenta está lista para recibir pagos.',
+    payoutEmail: 'Correo de pago',
+    bankEditNote: 'Para actualizar información bancaria, visita admin.tilopay.com',
+    suspendedTitle: 'Cuenta suspendida',
+    suspendedSubtitle: 'Tu cuenta ha sido suspendida. Contacta a soporte para resolverlo.',
+    offboardedTitle: 'Cuenta desactivada',
+    offboardedSubtitle: 'Tu cuenta ya no está activa en la plataforma.',
+    copyPayoutEmail: 'Copiar correo',
+    copied: 'Copiado',
+    payoutsTitle: 'Tus pagos',
+    currentMonthLabel: 'Acumulado este mes',
+    currentMonthHint: 'Se liquida a fin de mes.',
+    orderCountSuffix: 'pedidos',
+    orderCountSuffixSingular: 'pedido',
+    historyTitle: 'Meses anteriores',
+    statusLiquidated: 'Liquidado',
+    statusPending: 'Pendiente',
+    noPayoutsYet: 'Aún no tienes pagos registrados.',
+    months: [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+    ],
   },
 } as const;

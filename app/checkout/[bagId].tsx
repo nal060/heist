@@ -8,21 +8,25 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import type { ViewStyle } from 'react-native';
+import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius, shadows } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
 import { getBagById, createOrder } from '../../src/data';
+import { getPaymentMethods, chargeSavedCard } from '../../src/data/payments';
 import { useAuth } from '../../src/context/AuthContext';
 import ErrorState from '../../src/components/ui/ErrorState';
 import ScreenHeader from '../../src/components/ui/ScreenHeader';
 import QuantityStepper from '../../src/components/ui/QuantityStepper';
 import BusinessLogo from '../../src/components/business/BusinessLogo';
 import Divider from '../../src/components/ui/Divider';
-import { formatCurrency } from '../../src/utils/formatCurrency';
+import { formatCurrency, roundMoney } from '../../src/utils/formatCurrency';
+import { generateIdempotencyKey } from '../../src/utils/idempotencyKey';
+import { ITBMS_RATE } from '../../src/constants/app';
 import { formatPickupWindow, getPickupLabel } from '../../src/utils/formatTime';
-import type { BagWithBusiness } from '../../src/types';
+import type { BagWithBusiness, PaymentMethod } from '../../src/types';
 
 export default function CheckoutScreen() {
   const { bagId } = useLocalSearchParams<{ bagId: string }>();
@@ -34,6 +38,8 @@ export default function CheckoutScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [selectedCard, setSelectedCard] = useState<PaymentMethod | null>(null);
+  const [loadingCards, setLoadingCards] = useState(true);
 
   const loadBag = useCallback(() => {
     setLoading(true);
@@ -44,9 +50,69 @@ export default function CheckoutScreen() {
       .finally(() => setLoading(false));
   }, [bagId]);
 
+  const loadCards = useCallback(() => {
+    setLoadingCards(true);
+    getPaymentMethods()
+      .then((data) => {
+        setSelectedCard(data.find((c) => c.is_default) ?? data[0] ?? null);
+      })
+      .catch(() => {}) // silent — payment method load failure shouldn't block checkout
+      .finally(() => setLoadingCards(false));
+  }, []);
+
   useEffect(() => {
     loadBag();
   }, [loadBag]);
+
+  // Reload cards whenever the screen regains focus (e.g. after adding a payment method)
+  useFocusEffect(
+    useCallback(() => {
+      loadCards();
+    }, [loadCards]),
+  );
+
+  const subtotal = roundMoney((bag?.discounted_price ?? 0) * quantity);
+  const tax = roundMoney(subtotal * ITBMS_RATE);
+  const total = roundMoney(subtotal + tax);
+  const maxQuantity = bag ? Math.min(bag.quantity_available, 5) : 1;
+  const canPay = !loadingCards && selectedCard !== null;
+
+  const handlePay = useCallback(async () => {
+    if (paying) return;
+    if (!user) { Alert.alert(strings.common.error); return; }
+    // A saved card is required — the pay button is disabled until one exists.
+    if (!bag || !selectedCard) return;
+    setPaying(true);
+    try {
+      // Amounts shown above are display-only; the server recomputes them authoritatively.
+      const order = await createOrder({ bagId: bag.id, quantity });
+      // Fresh key per pay attempt — a retry after a decline is allowed a new charge, but a
+      // duplicate/concurrent send of THIS attempt can never charge twice.
+      const result = await chargeSavedCard(order.id, selectedCard.id, generateIdempotencyKey());
+      if (result.success) {
+        router.replace(`/order-confirmation/${order.id}`);
+      } else {
+        setPaying(false);
+        // A decline often means the saved card is no longer valid — point the user
+        // to manage (remove/re-add) their payment methods.
+        Alert.alert(
+          strings.checkout.paymentFailed,
+          result.error ?? strings.checkout.paymentFailedMessage,
+          [
+            { text: strings.common.cancel, style: 'cancel' },
+            { text: strings.checkout.updatePaymentMethod, onPress: () => router.push('/payment-methods') },
+          ],
+        );
+      }
+    } catch (e) {
+      Alert.alert(strings.common.error, (e as Error).message);
+      setPaying(false);
+    }
+  }, [paying, user, bag, quantity, selectedCard, router]);
+
+  const handleChangePaymentMethod = useCallback(() => {
+    router.push('/payment-methods');
+  }, [router]);
 
   if (loading) {
     return (
@@ -71,31 +137,6 @@ export default function CheckoutScreen() {
       </View>
     );
   }
-
-  const subtotal = bag.discounted_price * quantity;
-  const tax = subtotal * 0.07;
-  const total = subtotal + tax;
-
-  const handlePay = async () => {
-    if (paying) return;
-    setPaying(true);
-    try {
-      if (!user) throw new Error('No se encontró la sesión del usuario.');
-      const order = await createOrder(user.id, {
-        bagId: bag.id,
-        quantity,
-        subtotal,
-        tax,
-        total,
-      });
-      router.replace(`/order-confirmation/${order.id}`);
-    } catch (e) {
-      Alert.alert(strings.common.error, (e as Error).message);
-      setPaying(false);
-    }
-  };
-
-  const maxQuantity = Math.min(bag.quantity_available, 5);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -133,14 +174,46 @@ export default function CheckoutScreen() {
         {/* Payment Method */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>{strings.checkout.paymentMethod}</Text>
-          <TouchableOpacity style={styles.paymentMethodRow}>
-            <View style={styles.paymentIconContainer}>
-              <Ionicons name="card-outline" size={20} color={colors.primary[500]} />
+          {loadingCards ? (
+            <ActivityIndicator color={colors.primary[500]} style={styles.cardLoader} />
+          ) : selectedCard ? (
+            <View style={styles.paymentMethodRow}>
+              <View style={styles.paymentIconContainer}>
+                <Ionicons
+                  name={'card-outline' as React.ComponentProps<typeof Ionicons>['name']}
+                  size={20}
+                  color={colors.primary[500]}
+                />
+              </View>
+              <Text style={styles.paymentMethodText}>
+                {strings.paymentMethods.maskedPrefix}{selectedCard.card_last_four}
+              </Text>
+              <TouchableOpacity
+                onPress={handleChangePaymentMethod}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel={strings.checkout.changeMethod}
+              >
+                <Text style={styles.changeMethodText}>{strings.checkout.changeMethod}</Text>
+              </TouchableOpacity>
             </View>
-            <Text style={styles.paymentMethodText}>{strings.checkout.creditCard}</Text>
-            <Text style={styles.paymentMethodDetail}>•••• 4242</Text>
-            <Ionicons name="chevron-forward" size={18} color={colors.gray[400]} />
-          </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={styles.paymentMethodRow}
+              onPress={handleChangePaymentMethod}
+              accessibilityRole="button"
+              accessibilityLabel={strings.checkout.addPaymentMethod}
+            >
+              <View style={styles.paymentIconContainer}>
+                <Ionicons
+                  name={'add-circle-outline' as React.ComponentProps<typeof Ionicons>['name']}
+                  size={20}
+                  color={colors.primary[500]}
+                />
+              </View>
+              <Text style={styles.paymentMethodText}>{strings.checkout.addPaymentMethod}</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Order Summary */}
@@ -162,21 +235,24 @@ export default function CheckoutScreen() {
           </View>
         </View>
 
-        <View style={{ height: 120 }} />
+        <View style={styles.scrollSpacer} />
       </ScrollView>
 
       {/* Pay Button */}
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + spacing.md }]}>
         <TouchableOpacity
-          style={[styles.payButton, paying && styles.payButtonDisabled]}
+          style={[styles.payButton, (paying || !canPay) && styles.payButtonDisabled]}
           onPress={handlePay}
-          disabled={paying}
+          disabled={paying || !canPay}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: paying || !canPay }}
+          accessibilityLabel={strings.checkout.payButton.replace('{amount}', formatCurrency(total))}
         >
           {paying ? (
             <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.payButtonText}>
-              {strings.checkout.pay} {formatCurrency(total)}
+              {strings.checkout.payButton.replace('{amount}', formatCurrency(total))}
             </Text>
           )}
         </TouchableOpacity>
@@ -200,7 +276,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
-    ...shadows.sm,
+    ...(shadows.sm as ViewStyle),
   },
   businessRow: {
     flexDirection: 'row',
@@ -241,6 +317,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     marginBottom: spacing.md,
   },
+  cardLoader: {
+    alignSelf: 'flex-start',
+  },
   paymentMethodRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -259,9 +338,10 @@ const styles = StyleSheet.create({
     color: colors.text.primary,
     flex: 1,
   },
-  paymentMethodDetail: {
+  changeMethodText: {
     fontSize: typography.fontSize.sm,
-    color: colors.text.secondary,
+    color: colors.primary[500],
+    fontWeight: typography.fontWeight.semibold,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -310,5 +390,8 @@ const styles = StyleSheet.create({
     fontSize: typography.fontSize.md,
     fontWeight: typography.fontWeight.bold,
     color: colors.white,
+  },
+  scrollSpacer: {
+    height: 120, // clears the absolute-positioned bottom pay bar
   },
 });

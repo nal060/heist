@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { formatPickupWindow, formatTime } from '../utils/formatTime';
-import type { OrderStatus, BagStatus } from '../types';
+import type { OrderStatus, BagStatus, MerchantMonthlySettlement } from '../types';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -81,7 +81,7 @@ export async function getBusinessDashboard(businessId: string): Promise<Business
   // Round-trip 1: profile + visible bags (active + draft)
   const [{ data: business, error: bizError }, { data: visibleBagsData, error: bagsError }] =
     await Promise.all([
-      supabase.from('businesses').select('name').eq('id', businessId).single(),
+      supabase.from('businesses').select('name, photo_url').eq('id', businessId).single(),
       supabase
         .from('surplus_bags')
         .select('id, title, quantity_available, quantity_total, discounted_price, status, pickup_start_time, pickup_end_time')
@@ -95,8 +95,8 @@ export async function getBusinessDashboard(businessId: string): Promise<Business
   const bags = visibleBagsData ?? [];
   const bagIds = bags.map((b) => b.id);
 
-  // Round-trip 2: today's stats + recent orders + bag schedules + business photo
-  const [todayRes, recentOrders, scheduleRes, photoRes] = await Promise.all([
+  // Round-trip 2: today's stats + recent orders + bag schedules
+  const [todayRes, recentOrders, scheduleRes] = await Promise.all([
     supabase
       .from('orders')
       .select('total_price, status, surplus_bags!inner(business_id)')
@@ -111,20 +111,13 @@ export async function getBusinessDashboard(businessId: string): Promise<Business
           .in('bag_id', bagIds)
           .eq('is_active', true)
       : Promise.resolve({ data: [], error: null }),
-    supabase
-      .from('business_photos')
-      .select('photo_url')
-      .eq('business_id', businessId)
-      .eq('is_selected', true)
-      .order('display_order')
-      .limit(1),
   ]);
 
   if (todayRes.error) throw new Error('No se pudieron cargar los pedidos: ' + todayRes.error.message);
 
   const todayOrders = todayRes.data ?? [];
   const schedules = (scheduleRes.data ?? []) as { bag_id: string; day_of_week: number; start_time: string; end_time: string }[];
-  const businessPhoto = (photoRes.data ?? [])[0]?.photo_url ?? null;
+  const businessPhoto = business?.photo_url ?? null;
 
   // Group schedules by bag_id
   const scheduleByBag = new Map<string, typeof schedules>();
@@ -347,11 +340,23 @@ export async function getBusinessOrders(
 }
 
 export async function cancelOrder(orderId: string): Promise<void> {
-  const { error } = await supabase
+  // Cancel only if still reserved — this both prevents cancelling a collected order and
+  // guards against restoring stock twice on a repeated cancel.
+  const { data, error } = await supabase
     .from('orders')
-    .update({ status: 'cancelled' })
-    .eq('id', orderId);
+    .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .eq('status', 'reserved')
+    .select('surplus_bag_id, quantity')
+    .maybeSingle();
   if (error) throw new Error('No se pudo cancelar el pedido: ' + error.message);
+  if (!data?.surplus_bag_id) return;
+
+  const { error: restoreError } = await supabase.rpc('restore_bag_quantity', {
+    bag_id: data.surplus_bag_id,
+    amount: data.quantity,
+  });
+  if (restoreError) throw new Error('No se pudo restaurar el inventario: ' + restoreError.message);
 }
 
 export async function collectOrder(orderId: string): Promise<void> {
@@ -368,19 +373,30 @@ export async function collectOrder(orderId: string): Promise<void> {
  * Cancels a surplus bag and all of its reserved orders in parallel.
  */
 export async function cancelBag(bagId: string): Promise<void> {
-  const [bagRes, ordersRes] = await Promise.all([
-    supabase
-      .from('surplus_bags')
-      .update({ status: 'cancelled' })
-      .eq('id', bagId),
-    supabase
-      .from('orders')
-      .update({ status: 'cancelled' })
-      .eq('surplus_bag_id', bagId)
-      .eq('status', 'reserved'),
-  ]);
-  if (bagRes.error) throw new Error('No se pudo cancelar la bolsa: ' + bagRes.error.message);
-  if (ordersRes.error) throw new Error('No se pudieron cancelar los pedidos: ' + ordersRes.error.message);
+  // Cancel the still-reserved orders first so we can reclaim their held stock, then cancel
+  // the bag. Sequential (not parallel) because the restore total depends on what was cancelled.
+  const { data: cancelledOrders, error: ordersError } = await supabase
+    .from('orders')
+    .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+    .eq('surplus_bag_id', bagId)
+    .eq('status', 'reserved')
+    .select('quantity');
+  if (ordersError) throw new Error('No se pudieron cancelar los pedidos: ' + ordersError.message);
+
+  const { error: bagError } = await supabase
+    .from('surplus_bags')
+    .update({ status: 'cancelled' })
+    .eq('id', bagId);
+  if (bagError) throw new Error('No se pudo cancelar la bolsa: ' + bagError.message);
+
+  const restoreTotal = (cancelledOrders ?? []).reduce((sum, o) => sum + o.quantity, 0);
+  if (restoreTotal > 0) {
+    const { error: restoreError } = await supabase.rpc('restore_bag_quantity', {
+      bag_id: bagId,
+      amount: restoreTotal,
+    });
+    if (restoreError) throw new Error('No se pudo restaurar el inventario: ' + restoreError.message);
+  }
 }
 
 // ─── Business bag detail ──────────────────────────────────────────────────────
@@ -425,4 +441,45 @@ export async function updateBagStatus(bagId: string, status: BagStatus): Promise
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', bagId);
   if (error) throw new Error('No se pudo actualizar el estado: ' + error.message);
+}
+
+// ─── Payout settlements (Phase 1c) ──────────────────────────────────────────────
+
+const MONTHLY_SETTLEMENT_COLUMNS = [
+  'id', 'business_id', 'period_year', 'period_month',
+  'gross_total', 'merchant_net_total', 'monch_total', 'tax_total', 'order_count',
+  'status', 'tilopay_split_reference', 'liquidated_at', 'created_at', 'updated_at',
+].join(', ');
+
+export interface BusinessPayoutSummary {
+  // Merchant net accrued for the running month — the amount owed, liquidated at month end.
+  currentMonthNet: number;
+  currentMonthOrders: number;
+  // Closed months, newest first (each carries its own liquidation status).
+  history: MerchantMonthlySettlement[];
+}
+
+export async function getBusinessPayoutSummary(businessId: string): Promise<BusinessPayoutSummary> {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+
+  const { data, error } = await supabase
+    .from('merchant_monthly_settlements')
+    .select(MONTHLY_SETTLEMENT_COLUMNS)
+    .eq('business_id', businessId)
+    .order('period_year', { ascending: false })
+    .order('period_month', { ascending: false });
+
+  if (error) throw new Error('No se pudo obtener el resumen de pagos: ' + error.message);
+
+  const rows = (data ?? []) as unknown as MerchantMonthlySettlement[];
+  const isCurrent = (r: MerchantMonthlySettlement) => r.period_year === year && r.period_month === month;
+  const current = rows.find(isCurrent);
+
+  return {
+    currentMonthNet: Number(current?.merchant_net_total ?? 0),
+    currentMonthOrders: current?.order_count ?? 0,
+    history: rows.filter((r) => !isCurrent(r)),
+  };
 }

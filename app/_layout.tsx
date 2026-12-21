@@ -3,7 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
-import { StyleSheet, ActivityIndicator, View, AppState } from 'react-native';
+import { StyleSheet, ActivityIndicator, View } from 'react-native';
 import { FavoritesProvider } from '../src/context/FavoritesContext';
 import { LocationProvider, useLocation } from '../src/context/LocationContext';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
@@ -141,6 +141,22 @@ function RootNavigator() {
           options={{
             presentation: 'card',
             animation: 'slide_from_right',
+          }}
+        />
+        <Stack.Screen
+          name="payment-methods"
+          options={{
+            presentation: 'card',
+            animation: 'slide_from_right',
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
+          name="business-payout-settings"
+          options={{
+            presentation: 'card',
+            animation: 'slide_from_right',
+            headerShown: false,
           }}
         />
       </Stack>

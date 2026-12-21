@@ -70,16 +70,28 @@ export async function getUserRole(userId: string): Promise<UserRoleResult> {
 
 export async function createConsumerProfile(
   userId: string,
-  name: string,
+  firstName: string,
+  lastName: string,
 ): Promise<ConsumerProfile> {
   const countryId = await getPanamaCountryId();
   const { data, error } = await supabase
     .from('consumer_profiles')
-    .insert({ user_id: userId, name, country_id: countryId })
+    .insert({ user_id: userId, first_name: firstName, last_name: lastName, country_id: countryId })
     .select()
     .single();
 
   if (error) throw new Error(`Error al crear perfil: ${error.message}`);
+  return data;
+}
+
+export async function getConsumerProfile(userId: string): Promise<ConsumerProfile | null> {
+  const { data, error } = await supabase
+    .from('consumer_profiles')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) throw new Error(`Error al obtener perfil: ${error.message}`);
   return data;
 }
 
@@ -171,13 +183,14 @@ export async function updateBusiness(
 }
 
 export async function getBusinessForUser(userId: string): Promise<Business | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('businesses')
     .select('*')
     .eq('user_id', userId)
-    .single();
+    .maybeSingle();
 
-  return data;
+  if (error) throw new Error('Failed to fetch business: ' + error.message);
+  return data as Business | null;
 }
 
 // --- Categories ---
@@ -309,39 +322,30 @@ export async function getBagSchedule(bagId: string): Promise<BagPickupSchedule[]
   return data;
 }
 
-// --- Business Photos ---
+// --- Business Photo Upload ---
 
-export async function saveBusinessPhotos(
-  businessId: string,
-  photos: { url: string; source: string; isSelected: boolean; order: number }[],
-) {
-  const rows = photos.map((p) => ({
-    business_id: businessId,
-    photo_url: p.url,
-    source: p.source,
-    is_selected: p.isSelected,
-    display_order: p.order,
-  }));
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'heic'];
 
-  const { data, error } = await supabase
-    .from('business_photos')
-    .insert(rows)
-    .select();
+export async function uploadBusinessPhoto(uri: string): Promise<string> {
+  // Remote URLs (e.g. Google Place photos) carry no usable extension — default to jpeg.
+  const rawExt = (uri.split('?')[0].split('.').pop() ?? '').toLowerCase();
+  const ext = IMAGE_EXTENSIONS.includes(rawExt) ? rawExt : 'jpg';
+  const mimeType = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
+  const fileName = `${Date.now()}.${ext}`;
+  const response = await fetch(uri);
+  const arrayBuffer = await response.arrayBuffer();
 
-  if (error) throw new Error(`Error al guardar fotos: ${error.message}`);
-  return data;
-}
+  const { error: uploadError } = await supabase.storage
+    .from('business-photos')
+    .upload(fileName, arrayBuffer, { contentType: mimeType, upsert: false });
 
-export async function getBusinessPhotos(businessId: string) {
-  const { data, error } = await supabase
-    .from('business_photos')
-    .select('*')
-    .eq('business_id', businessId)
-    .eq('is_selected', true)
-    .order('display_order');
+  if (uploadError) throw new Error(`Error al subir foto: ${uploadError.message}`);
 
-  if (error) throw new Error(`Error al obtener fotos: ${error.message}`);
-  return data;
+  const { data: urlData } = supabase.storage
+    .from('business-photos')
+    .getPublicUrl(fileName);
+
+  return urlData.publicUrl;
 }
 
 // --- Bag Photos ---
@@ -351,14 +355,16 @@ export async function uploadBagPhoto(
   uri: string,
   displayOrder: number,
 ): Promise<string> {
-  const ext = uri.split('.').pop() ?? 'jpg';
+  const rawExt = (uri.split('.').pop() ?? 'jpg').split('?')[0].toLowerCase();
+  const ext = rawExt.length > 0 ? rawExt : 'jpg';
+  const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
   const fileName = `${bagId}/${Date.now()}.${ext}`;
   const response = await fetch(uri);
-  const blob = await response.blob();
+  const arrayBuffer = await response.arrayBuffer();
 
   const { error: uploadError } = await supabase.storage
     .from('bag-photos')
-    .upload(fileName, blob, { contentType: `image/${ext}`, upsert: false });
+    .upload(fileName, arrayBuffer, { contentType: mimeType, upsert: false });
 
   if (uploadError) throw new Error(`Error al subir foto: ${uploadError.message}`);
 

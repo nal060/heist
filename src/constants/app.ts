@@ -2,6 +2,9 @@ export const APP_NAME = 'MONCH';
 export const APP_TAGLINE = 'Rescata comida, ahorra dinero';
 export const DEFAULT_COUNTRY_CODE = 'PA';
 export const DEFAULT_CURRENCY = 'USD';
+
+// ITBMS (Panama sales tax) applied to the bag subtotal at checkout.
+export const ITBMS_RATE = 0.07;
 export const DEFAULT_PHONE_PREFIX = '+507';
 
 // Bag size defaults (value = original retail value, price = what user pays)
