@@ -126,6 +126,11 @@ serve(async (req) => {
         }).eq('order_id', orderId)
       },
 
+      async releaseOrder(orderId) {
+        const { error } = await supabase.rpc('release_unpaid_order', { p_order_id: orderId })
+        if (error) throw new Error(error.message)
+      },
+
       async insertPaymentEvent(evt) {
         const { error } = await supabase.from('tilopay_payment_events').insert({
           payment_id: evt.payment_id,

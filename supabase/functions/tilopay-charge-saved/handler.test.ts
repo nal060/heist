@@ -39,6 +39,7 @@ function makeDeps(overrides: Partial<ChargeDeps> = {}): ChargeDeps {
     insertPaymentEvent: vi.fn(async () => {}),
     claimIdempotency: vi.fn(async (): Promise<IdempotencyOutcome> => ({ status: 'claimed' })),
     resolveIdempotency: vi.fn(async () => {}),
+    releaseOrder: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -306,5 +307,49 @@ describe('handleChargeSaved — only reserved orders are charged', () => {
 
     expect(res.status).toBe(200);
     expect(deps.charge).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('handleChargeSaved — a declined charge releases the stock', () => {
+  it('cancels the order and restores stock when Tilopay declines', async () => {
+    const deps = makeDeps({ charge: vi.fn(async () => ({ httpOk: true, body: DECLINED })) });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.body.success).toBe(false);
+    expect(deps.markPaymentFailed).toHaveBeenCalledWith('order1');
+    expect(deps.releaseOrder).toHaveBeenCalledTimes(1);
+    expect(deps.releaseOrder).toHaveBeenCalledWith('order1');
+  });
+
+  it('does not release the order when the charge is approved', async () => {
+    const deps = makeDeps();
+    await handleChargeSaved(deps, INPUT);
+
+    expect(deps.releaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('still answers the user if releasing the order fails', async () => {
+    const deps = makeDeps({
+      charge: vi.fn(async () => ({ httpOk: true, body: DECLINED })),
+      releaseOrder: vi.fn(async () => { throw new Error('db down'); }),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(false);
+    expect(deps.resolveIdempotency).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'idem-1', status: 'failed' }),
+    );
+  });
+
+  it('retries the release when a failed attempt is replayed', async () => {
+    const deps = makeDeps({
+      claimIdempotency: vi.fn(async (): Promise<IdempotencyOutcome> => ({ status: 'failed' })),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.body).toEqual({ success: false, error: 'Charge failed' });
+    expect(deps.charge).not.toHaveBeenCalled();
+    expect(deps.releaseOrder).toHaveBeenCalledWith('order1');
   });
 });
