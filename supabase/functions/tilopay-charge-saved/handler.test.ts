@@ -30,7 +30,7 @@ function makeDeps(overrides: Partial<ChargeDeps> = {}): ChargeDeps {
     getPaymentByOrder: vi.fn(async () => ({
       id: 'pay1', total: 6.41, payment_status: 'pending', tilopay_business_account_id: 'acct1',
     })),
-    getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1' })),
+    getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1', status: 'reserved' })),
     getBusinessIdForBag: vi.fn(async () => 'biz1'),
     getActiveTilopayAccountId: vi.fn(async () => 'acct1'),
     charge: vi.fn(async () => ({ httpOk: true, body: APPROVED })),
@@ -39,6 +39,7 @@ function makeDeps(overrides: Partial<ChargeDeps> = {}): ChargeDeps {
     insertPaymentEvent: vi.fn(async () => {}),
     claimIdempotency: vi.fn(async (): Promise<IdempotencyOutcome> => ({ status: 'claimed' })),
     resolveIdempotency: vi.fn(async () => {}),
+    releaseOrder: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -278,5 +279,77 @@ describe('handleChargeSaved — idempotency (Phase 3)', () => {
     expect(charge).toHaveBeenCalledTimes(1);
     expect(first).toEqual({ status: 200, body: { success: true, tilopay_order_id: '12135' } });
     expect(second).toEqual({ status: 200, body: { success: true, tilopay_order_id: '12135' } });
+  });
+});
+
+describe('handleChargeSaved — only reserved orders are charged', () => {
+  it.each(['cancelled', 'collected', 'expired'])(
+    'does not charge an order whose status is %s',
+    async (status) => {
+      const deps = makeDeps({
+        getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1', status })),
+      });
+      const res = await handleChargeSaved(deps, INPUT);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'Order is no longer reserved' });
+      expect(deps.claimIdempotency).not.toHaveBeenCalled();
+      expect(deps.charge).not.toHaveBeenCalled();
+      expect(deps.markPaymentCompleted).not.toHaveBeenCalled();
+    },
+  );
+
+  it('charges a reserved order', async () => {
+    const deps = makeDeps({
+      getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1', status: 'reserved' })),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.status).toBe(200);
+    expect(deps.charge).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('handleChargeSaved — a declined charge releases the stock', () => {
+  it('cancels the order and restores stock when Tilopay declines', async () => {
+    const deps = makeDeps({ charge: vi.fn(async () => ({ httpOk: true, body: DECLINED })) });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.body.success).toBe(false);
+    expect(deps.markPaymentFailed).toHaveBeenCalledWith('order1');
+    expect(deps.releaseOrder).toHaveBeenCalledTimes(1);
+    expect(deps.releaseOrder).toHaveBeenCalledWith('order1');
+  });
+
+  it('does not release the order when the charge is approved', async () => {
+    const deps = makeDeps();
+    await handleChargeSaved(deps, INPUT);
+
+    expect(deps.releaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('still answers the user if releasing the order fails', async () => {
+    const deps = makeDeps({
+      charge: vi.fn(async () => ({ httpOk: true, body: DECLINED })),
+      releaseOrder: vi.fn(async () => { throw new Error('db down'); }),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(false);
+    expect(deps.resolveIdempotency).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'idem-1', status: 'failed' }),
+    );
+  });
+
+  it('retries the release when a failed attempt is replayed', async () => {
+    const deps = makeDeps({
+      claimIdempotency: vi.fn(async (): Promise<IdempotencyOutcome> => ({ status: 'failed' })),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.body).toEqual({ success: false, error: 'Charge failed' });
+    expect(deps.charge).not.toHaveBeenCalled();
+    expect(deps.releaseOrder).toHaveBeenCalledWith('order1');
   });
 });

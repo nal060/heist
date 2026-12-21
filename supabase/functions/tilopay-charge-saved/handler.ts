@@ -24,6 +24,7 @@ export interface PaymentRow {
 export interface OrderRow {
   surplus_bag_id: string
   user_id: string
+  status: string
 }
 
 export interface ChargeParams {
@@ -76,6 +77,7 @@ export interface ChargeDeps {
   insertPaymentEvent(evt: PaymentEvent): Promise<void>
   claimIdempotency(input: ClaimIdempotencyInput): Promise<IdempotencyOutcome>
   resolveIdempotency(input: ResolveIdempotencyInput): Promise<void>
+  releaseOrder(orderId: string): Promise<void>
   generateOrderNumber(orderId: string): string
   currency: string
 }
@@ -123,6 +125,10 @@ export async function handleChargeSaved(
   if (order.user_id !== input.userId) {
     return { status: 403, body: { error: 'Forbidden' } }
   }
+  // A cancelled order has already released its stock, so charging it bills for food nobody holds.
+  if (order.status !== 'reserved') {
+    return { status: 409, body: { error: 'Order is no longer reserved' } }
+  }
 
   // 4. Bag → business.
   const businessId = await deps.getBusinessIdForBag(order.surplus_bag_id)
@@ -153,6 +159,8 @@ export async function handleChargeSaved(
     return { status: 200, body: { success: true, tilopay_order_id: claim.tilopayOrderId } }
   }
   if (claim.status === 'failed') {
+    // The first release may have failed; release is idempotent, so retrying here is safe.
+    await releaseSafely(deps, input.orderId)
     return { status: 200, body: { success: false, error: 'Charge failed' } }
   }
 
@@ -188,5 +196,15 @@ export async function handleChargeSaved(
     raw_payload: body,
   })
   await deps.resolveIdempotency({ key: input.idempotencyKey, status: 'failed', tilopayOrderId })
+  await releaseSafely(deps, input.orderId)
   return { status: 200, body: { success: false, error: errorMessage ?? 'Charge failed' } }
+}
+
+// An unpaid order must not keep the stock; a release failure must not hide the decline from the user.
+async function releaseSafely(deps: ChargeDeps, orderId: string): Promise<void> {
+  try {
+    await deps.releaseOrder(orderId)
+  } catch (err) {
+    console.error('releaseOrder failed after decline', orderId, err)
+  }
 }

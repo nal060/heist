@@ -81,7 +81,7 @@ serve(async (req) => {
       async getOrder(orderId) {
         const { data } = await supabase
           .from('orders')
-          .select('surplus_bag_id, user_id')
+          .select('surplus_bag_id, user_id, status')
           .eq('id', orderId)
           .single()
         return data ?? null
@@ -124,6 +124,11 @@ serve(async (req) => {
           payment_status: 'failed',
           updated_at: new Date().toISOString(),
         }).eq('order_id', orderId)
+      },
+
+      async releaseOrder(orderId) {
+        const { error } = await supabase.rpc('release_unpaid_order', { p_order_id: orderId })
+        if (error) throw new Error(error.message)
       },
 
       async insertPaymentEvent(evt) {
