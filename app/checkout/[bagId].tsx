@@ -25,13 +25,21 @@ import Divider from '../../src/components/ui/Divider';
 import { formatCurrency, roundMoney } from '../../src/utils/formatCurrency';
 import { generateIdempotencyKey } from '../../src/utils/idempotencyKey';
 import { runPayAttempt } from '../../src/utils/payAttempt';
+import { checkBagFreshness } from '../../src/utils/bagFreshness';
 import { ITBMS_RATE } from '../../src/constants/app';
 import { formatPickupWindow, getPickupLabel } from '../../src/utils/formatTime';
 import type { BagWithBusiness, PaymentMethod } from '../../src/types';
 import type { PendingPayAttempt } from '../../src/utils/payAttempt';
+import type { BagFreshness } from '../../src/utils/bagFreshness';
 
 // Survives leaving and re-opening checkout, so a retry never starts a second order for the same bag.
 const PENDING_ATTEMPT_BY_BAG = new Map<string, PendingPayAttempt>();
+
+const FRESHNESS_MESSAGE: Record<Exclude<BagFreshness, 'ok'>, string> = {
+  priceChanged: strings.checkout.bagPriceChanged,
+  notEnough: strings.checkout.bagNotEnough,
+  unavailable: strings.checkout.bagUnavailable,
+};
 
 export default function CheckoutScreen() {
   const { bagId } = useLocalSearchParams<{ bagId: string }>();
@@ -93,6 +101,28 @@ export default function CheckoutScreen() {
     if (!bag || !selectedCard) return;
     payingRef.current = true;
     setPaying(true);
+
+    // A new order is priced from the live bag: never charge an amount the user hasn't seen.
+    if (!pendingAttemptRef.current) {
+      // getBagById returns undefined on any read error, so a missing result can't prove the bag is gone;
+      // create_order still rejects truly unavailable bags server-side.
+      const fresh = await getBagById(bag.id).catch(() => undefined);
+      if (!fresh) {
+        payingRef.current = false;
+        setPaying(false);
+        Alert.alert(strings.common.error, strings.checkout.bagCheckFailed);
+        return;
+      }
+      const freshness = checkBagFreshness(bag, fresh, quantity);
+      if (freshness !== 'ok') {
+        setBag(fresh);
+        setQuantity((q) => Math.max(1, Math.min(q, fresh.quantity_available)));
+        payingRef.current = false;
+        setPaying(false);
+        Alert.alert(strings.checkout.bagChangedTitle, FRESHNESS_MESSAGE[freshness]);
+        return;
+      }
+    }
 
     // Amounts shown above are display-only; the server recomputes them authoritatively.
     const result = await runPayAttempt(
