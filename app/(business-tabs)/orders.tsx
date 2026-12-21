@@ -8,6 +8,7 @@ import {
   FlatList,
   ActivityIndicator,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useFocusEffect } from 'expo-router';
@@ -239,7 +240,9 @@ export default function OrdersScreen() {
         prev.map((o) => (o.id === id ? { ...o, status: 'cancelled' as OrderStatus } : o))
       );
     } catch (e) {
-      // TODO: surface error to user
+      // Data-layer errors are already user-facing Spanish; reload so a stale card shows its real status.
+      Alert.alert(strings.common.error, (e as Error).message);
+      load(true);
     }
   };
 
@@ -250,7 +253,9 @@ export default function OrdersScreen() {
         prev.map((o) => (o.id === id ? { ...o, status: 'collected' as OrderStatus } : o))
       );
     } catch (e) {
-      // TODO: surface error to user
+      // Data-layer errors are already user-facing Spanish; reload so a stale card shows its real status.
+      Alert.alert(strings.common.error, (e as Error).message);
+      load(true);
     }
   };
 

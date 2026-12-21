@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { strings } from '../constants/strings';
 import { formatPickupWindow, formatTime } from '../utils/formatTime';
 import type { OrderStatus, BagStatus, MerchantMonthlySettlement } from '../types';
 
@@ -349,22 +350,29 @@ export async function cancelOrder(orderId: string): Promise<void> {
     .eq('status', 'reserved')
     .select('surplus_bag_id, quantity')
     .maybeSingle();
-  if (error) throw new Error('No se pudo cancelar el pedido: ' + error.message);
-  if (!data?.surplus_bag_id) return;
+  if (error) throw new Error(strings.businessOrders.cancelFailed);
+  // No row means it was already collected or cancelled elsewhere — the caller must not show it as cancelled.
+  if (!data) throw new Error(strings.businessOrders.notReserved);
+  if (!data.surplus_bag_id) return;
 
   const { error: restoreError } = await supabase.rpc('restore_bag_quantity', {
     bag_id: data.surplus_bag_id,
     amount: data.quantity,
   });
-  if (restoreError) throw new Error('No se pudo restaurar el inventario: ' + restoreError.message);
+  if (restoreError) throw new Error(strings.businessOrders.cancelFailed);
 }
 
 export async function collectOrder(orderId: string): Promise<void> {
-  const { error } = await supabase
+  // Only reserved → collected: a stale list must not hand over a cancelled order.
+  const { data, error } = await supabase
     .from('orders')
-    .update({ status: 'collected', collected_at: new Date().toISOString().split('T')[0] })
-    .eq('id', orderId);
-  if (error) throw new Error('No se pudo marcar el pedido como recogido: ' + error.message);
+    .update({ status: 'collected', collected_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .eq('status', 'reserved')
+    .select('id')
+    .maybeSingle();
+  if (error) throw new Error(strings.businessOrders.collectFailed);
+  if (!data) throw new Error(strings.businessOrders.notReserved);
 }
 
 // ─── Cancel bag ───────────────────────────────────────────────────────────────
@@ -395,7 +403,7 @@ export async function cancelBag(bagId: string): Promise<void> {
       bag_id: bagId,
       amount: restoreTotal,
     });
-    if (restoreError) throw new Error('No se pudo restaurar el inventario: ' + restoreError.message);
+    if (restoreError) throw new Error(strings.businessBags.cancelFailed);
   }
 }
 
