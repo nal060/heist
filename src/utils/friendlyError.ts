@@ -12,7 +12,7 @@ function collectStrings(node: unknown, out: Set<string>): Set<string> {
 const KNOWN_MESSAGES = collectStrings(strings, new Set<string>());
 
 // Data functions must throw a bare strings.ts message for it to surface; anything appended falls back.
-export function friendlyErrorMessage(err: unknown, fallback = strings.common.error): string {
+export function friendlyErrorMessage(err: unknown, fallback: string = strings.common.error): string {
   const message = err instanceof Error ? err.message : null;
   return message && KNOWN_MESSAGES.has(message) ? message : fallback;
 }
