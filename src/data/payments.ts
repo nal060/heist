@@ -1,4 +1,6 @@
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { ChargeRequestError } from '../utils/payAttempt';
 import type { CardBrand, PaymentMethod, TilopayBusinessAccount } from '../types';
 
 const TILOPAY_ACCOUNT_COLUMNS = [
@@ -111,7 +113,10 @@ export async function chargeSavedCard(
     },
   });
 
-  if (error) throw new Error('Failed to charge card: ' + error.message);
+  if (error) {
+    const status = error instanceof FunctionsHttpError ? (error.context as Response).status : null;
+    throw new ChargeRequestError(error.message, status);
+  }
   return data as { success: boolean; error?: string };
 }
 

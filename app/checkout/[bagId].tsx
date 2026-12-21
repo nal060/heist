@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   ScrollView,
@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing, typography, borderRadius, shadows } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
-import { getBagById, createOrder } from '../../src/data';
+import { getBagById, createOrder, getOrderById } from '../../src/data';
 import { getPaymentMethods, chargeSavedCard } from '../../src/data/payments';
 import { useAuth } from '../../src/context/AuthContext';
 import ErrorState from '../../src/components/ui/ErrorState';
@@ -24,9 +24,22 @@ import BusinessLogo from '../../src/components/business/BusinessLogo';
 import Divider from '../../src/components/ui/Divider';
 import { formatCurrency, roundMoney } from '../../src/utils/formatCurrency';
 import { generateIdempotencyKey } from '../../src/utils/idempotencyKey';
+import { runPayAttempt } from '../../src/utils/payAttempt';
+import { checkBagFreshness } from '../../src/utils/bagFreshness';
 import { ITBMS_RATE } from '../../src/constants/app';
 import { formatPickupWindow, getPickupLabel } from '../../src/utils/formatTime';
 import type { BagWithBusiness, PaymentMethod } from '../../src/types';
+import type { PendingPayAttempt } from '../../src/utils/payAttempt';
+import type { BagFreshness } from '../../src/utils/bagFreshness';
+
+// Survives leaving and re-opening checkout, so a retry never starts a second order for the same bag.
+const PENDING_ATTEMPT_BY_BAG = new Map<string, PendingPayAttempt>();
+
+const FRESHNESS_MESSAGE: Record<Exclude<BagFreshness, 'ok'>, string> = {
+  priceChanged: strings.checkout.bagPriceChanged,
+  notEnough: strings.checkout.bagNotEnough,
+  unavailable: strings.checkout.bagUnavailable,
+};
 
 export default function CheckoutScreen() {
   const { bagId } = useLocalSearchParams<{ bagId: string }>();
@@ -40,6 +53,10 @@ export default function CheckoutScreen() {
   const [paying, setPaying] = useState(false);
   const [selectedCard, setSelectedCard] = useState<PaymentMethod | null>(null);
   const [loadingCards, setLoadingCards] = useState(true);
+  // Refs, not state: a second tap in the same frame must see the lock synchronously.
+  const payingRef = useRef(false);
+  const pendingAttemptRef = useRef<PendingPayAttempt | null>(PENDING_ATTEMPT_BY_BAG.get(bagId) ?? null);
+  const [hasPendingAttempt, setHasPendingAttempt] = useState(pendingAttemptRef.current !== null);
 
   const loadBag = useCallback(() => {
     setLoading(true);
@@ -78,41 +95,85 @@ export default function CheckoutScreen() {
   const canPay = !loadingCards && selectedCard !== null;
 
   const handlePay = useCallback(async () => {
-    if (paying) return;
+    if (payingRef.current) return;
     if (!user) { Alert.alert(strings.common.error); return; }
     // A saved card is required — the pay button is disabled until one exists.
     if (!bag || !selectedCard) return;
+    payingRef.current = true;
     setPaying(true);
-    try {
-      // Amounts shown above are display-only; the server recomputes them authoritatively.
-      const order = await createOrder({ bagId: bag.id, quantity });
-      // Fresh key per pay attempt — a retry after a decline is allowed a new charge, but a
-      // duplicate/concurrent send of THIS attempt can never charge twice.
-      const result = await chargeSavedCard(order.id, selectedCard.id, generateIdempotencyKey());
-      if (result.success) {
-        router.replace(`/order-confirmation/${order.id}`);
-      } else {
+
+    // A new order is priced from the live bag: never charge an amount the user hasn't seen.
+    if (!pendingAttemptRef.current) {
+      // getBagById returns undefined on any read error, so a missing result can't prove the bag is gone;
+      // create_order still rejects truly unavailable bags server-side.
+      const fresh = await getBagById(bag.id).catch(() => undefined);
+      if (!fresh) {
+        payingRef.current = false;
         setPaying(false);
-        // A decline often means the saved card is no longer valid — point the user
-        // to manage (remove/re-add) their payment methods.
-        Alert.alert(
-          strings.checkout.paymentFailed,
-          result.error ?? strings.checkout.paymentFailedMessage,
-          [
-            { text: strings.common.cancel, style: 'cancel' },
-            { text: strings.checkout.updatePaymentMethod, onPress: () => router.push('/payment-methods') },
-          ],
-        );
+        Alert.alert(strings.common.error, strings.checkout.bagCheckFailed);
+        return;
       }
-    } catch (e) {
-      Alert.alert(strings.common.error, (e as Error).message);
-      setPaying(false);
+      const freshness = checkBagFreshness(bag, fresh, quantity);
+      if (freshness !== 'ok') {
+        setBag(fresh);
+        setQuantity((q) => Math.max(1, Math.min(q, fresh.quantity_available)));
+        payingRef.current = false;
+        setPaying(false);
+        Alert.alert(strings.checkout.bagChangedTitle, FRESHNESS_MESSAGE[freshness]);
+        return;
+      }
     }
-  }, [paying, user, bag, quantity, selectedCard, router]);
+
+    // Amounts shown above are display-only; the server recomputes them authoritatively.
+    const result = await runPayAttempt(
+      {
+        createOrder: () => createOrder({ bagId: bag.id, quantity }),
+        charge: (orderId, key) => chargeSavedCard(orderId, selectedCard.id, key),
+        getPaymentStatus: async (orderId) =>
+          (await getOrderById(orderId))?.payment?.payment_status ?? null,
+        newKey: generateIdempotencyKey,
+      },
+      pendingAttemptRef.current,
+    );
+    pendingAttemptRef.current = result.pending;
+    if (result.pending) PENDING_ATTEMPT_BY_BAG.set(bag.id, result.pending);
+    else PENDING_ATTEMPT_BY_BAG.delete(bag.id);
+    setHasPendingAttempt(result.pending !== null);
+
+    if (result.outcome === 'paid') {
+      // Lock stays held: the screen is being replaced, a late tap must not pay again.
+      router.replace(`/order-confirmation/${result.orderId}`);
+      return;
+    }
+
+    payingRef.current = false;
+    setPaying(false);
+    if (result.outcome === 'declined') {
+      // A decline often means the saved card is no longer valid — point the user
+      // to manage (remove/re-add) their payment methods.
+      Alert.alert(
+        strings.checkout.paymentFailed,
+        strings.checkout.paymentFailedMessage,
+        [
+          { text: strings.common.cancel, style: 'cancel' },
+          { text: strings.checkout.updatePaymentMethod, onPress: () => router.push('/payment-methods') },
+        ],
+      );
+    } else if (result.outcome === 'unknown') {
+      Alert.alert(strings.checkout.paymentUnknownTitle, strings.checkout.paymentUnknownMessage);
+    } else {
+      Alert.alert(strings.common.error, result.message);
+    }
+  }, [user, bag, quantity, selectedCard, router]);
 
   const handleChangePaymentMethod = useCallback(() => {
+    // The pending attempt's idempotency key is bound to the card it was charged with.
+    if (hasPendingAttempt) {
+      Alert.alert(strings.checkout.paymentUnknownTitle, strings.checkout.paymentUnknownMessage);
+      return;
+    }
     router.push('/payment-methods');
-  }, [router]);
+  }, [hasPendingAttempt, router]);
 
   if (loading) {
     return (
@@ -168,7 +229,13 @@ export default function CheckoutScreen() {
         {/* Quantity Selector */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>{strings.checkout.quantity}</Text>
-          <QuantityStepper value={quantity} onChange={setQuantity} min={1} max={maxQuantity} />
+          {/* Frozen while an unconfirmed attempt exists: the retry must charge the same order. */}
+          <QuantityStepper
+            value={quantity}
+            onChange={setQuantity}
+            min={hasPendingAttempt ? quantity : 1}
+            max={hasPendingAttempt ? quantity : maxQuantity}
+          />
         </View>
 
         {/* Payment Method */}
