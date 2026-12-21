@@ -51,6 +51,7 @@ export const strings = {
     aboutBag: 'Acerca de esta Bolsa Sorpresa',
     pickupWindow: 'Horario de recogida',
     today: 'Hoy',
+    yesterday: 'Ayer',
     tomorrow: 'Mañana',
     remaining: 'Quedan',
     soldOut: 'Agotado',
