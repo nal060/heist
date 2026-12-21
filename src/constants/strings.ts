@@ -88,6 +88,8 @@ export const strings = {
     paymentFailedMessage: 'No se pudo procesar el pago. Es posible que tu tarjeta ya no sea válida; elimínala y vuelve a agregarla.',
     tryAgain: 'Intentar de nuevo',
     updatePaymentMethod: 'Actualizar método de pago',
+    paymentUnknownTitle: 'No pudimos confirmar el pago',
+    paymentUnknownMessage: 'Revisa tu conexión y toca Pagar de nuevo. No se te cobrará dos veces.',
   },
 
   // Order confirmation
