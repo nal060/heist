@@ -1,4 +1,5 @@
   import { supabase } from '../lib/supabase';
+  import { sanitizeSearchTerm } from '../utils/searchQuery';
   import type {
     BagWithBusiness,
     Business,
@@ -260,7 +261,9 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
    * Searches bags by query string.
    */
   export async function searchBags(query: string): Promise<BagWithBusiness[]> {
-    if (!query.trim()) return [];
+    // Commas/parentheses in user text broke the or() filter and surfaced as a search error.
+    const term = sanitizeSearchTerm(query);
+    if (!term) return [];
 
     const { data, error } = await supabase
       .from('surplus_bags')
@@ -273,7 +276,7 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
           )
         )
       `)
-      .or(`title.ilike.%${query}%,description.ilike.%${query}%`)
+      .or(`title.ilike.%${term}%,description.ilike.%${term}%`)
       .order('created_at', { ascending: false });
 
     if (error) {
