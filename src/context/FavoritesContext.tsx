@@ -79,13 +79,21 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
 
   // Load from Supabase when user is available
   useEffect(() => {
-    if (!userId) return;
+    // Clear on sign-out so the next account on this device never sees the previous one's hearts.
+    if (!userId) {
+      dispatch({ type: 'SET_BAGS', ids: [] });
+      dispatch({ type: 'SET_BUSINESSES', ids: [] });
+      return;
+    }
+    // A late response for a previous account must not repopulate the current one.
+    let cancelled = false;
     getFavoriteBagIds(userId)
-      .then((ids) => dispatch({ type: 'SET_BAGS', ids }))
+      .then((ids) => { if (!cancelled) dispatch({ type: 'SET_BAGS', ids }); })
       .catch(() => {});
     getFavoriteBusinessIds(userId)
-      .then((ids) => dispatch({ type: 'SET_BUSINESSES', ids }))
+      .then((ids) => { if (!cancelled) dispatch({ type: 'SET_BUSINESSES', ids }); })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, [userId]);
 
   const isFavorite = useCallback(

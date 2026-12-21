@@ -386,47 +386,53 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
   // ─── Favorites ──────────────────────────────────────────────────────────────
 
   export async function getFavoriteBagIds(userId: string): Promise<string[]> {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('favorite_bags')
       .select('bag_id')
       .eq('user_id', userId);
+    if (error) throw new Error(error.message);
     return (data ?? []).map((r) => r.bag_id);
   }
 
   export async function getFavoriteBusinessIds(userId: string): Promise<string[]> {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('favorites')
       .select('business_id')
       .eq('user_id', userId);
+    if (error) throw new Error(error.message);
     return (data ?? []).map((r) => r.business_id);
   }
 
   export async function addFavoriteBag(userId: string, bagId: string): Promise<void> {
-    await supabase
+    const { error } = await supabase
       .from('favorite_bags')
       .upsert({ user_id: userId, bag_id: bagId }, { onConflict: 'user_id,bag_id' });
+    if (error) throw new Error(error.message);
   }
 
   export async function removeFavoriteBag(userId: string, bagId: string): Promise<void> {
-    await supabase
+    const { error } = await supabase
       .from('favorite_bags')
       .delete()
       .eq('user_id', userId)
       .eq('bag_id', bagId);
+    if (error) throw new Error(error.message);
   }
 
   export async function addFavoriteBusiness(userId: string, businessId: string): Promise<void> {
-    await supabase
+    const { error } = await supabase
       .from('favorites')
       .upsert({ user_id: userId, business_id: businessId }, { onConflict: 'user_id,business_id' });
+    if (error) throw new Error(error.message);
   }
 
   export async function removeFavoriteBusiness(userId: string, businessId: string): Promise<void> {
-    await supabase
+    const { error } = await supabase
       .from('favorites')
       .delete()
       .eq('user_id', userId)
       .eq('business_id', businessId);
+    if (error) throw new Error(error.message);
   }
 
   export async function getFavoriteBagsList(bagIds: Set<string>): Promise<BagWithBusiness[]> {
