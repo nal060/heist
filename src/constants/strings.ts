@@ -170,6 +170,8 @@ export const strings = {
     title: 'Mis pedidos',
     emptyTitle: 'Sin pedidos',
     emptySubtitle: 'Cuando hagas tu primer pedido, aparecerá aquí',
+    unavailableBusiness: 'Comercio no disponible',
+    unavailableBag: 'Bolsa no disponible',
     status: {
       reserved: 'Reservado',
       collected: 'Recogido',

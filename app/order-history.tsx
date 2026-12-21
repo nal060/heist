@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { View, FlatList, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useState, useCallback } from 'react';
+import { View, FlatList, StyleSheet, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { colors, spacing, typography, borderRadius, shadows } from '../src/theme';
@@ -8,6 +8,7 @@ import { strings } from '../src/constants/strings';
 import { getOrderHistory } from '../src/data';
 import { useAuth } from '../src/context/AuthContext';
 import EmptyState from '../src/components/ui/EmptyState';
+import ErrorState from '../src/components/ui/ErrorState';
 import Badge from '../src/components/ui/Badge';
 import ScreenHeader from '../src/components/ui/ScreenHeader';
 import { formatCurrency } from '../src/utils/formatCurrency';
@@ -25,23 +26,33 @@ export default function OrderHistoryScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const [orders, setOrders] = useState<OrderWithDetails[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
-    if (!user) return;
-    getOrderHistory(user.id).then(setOrders);
+  const load = useCallback(() => {
+    if (!user) { setLoading(false); return; }
+    setLoading(true);
+    setError(false);
+    getOrderHistory(user.id)
+      .then(setOrders)
+      .catch(() => setError(true))
+      .finally(() => setLoading(false));
   }, [user]);
+
+  // Refetch on focus so a just-paid or just-collected order shows its current status.
+  useFocusEffect(load);
 
   const renderOrder = ({ item }: { item: OrderWithDetails }) => (
     <TouchableOpacity style={styles.orderCard} activeOpacity={0.7}>
       <Image
-        source={{ uri: item.business.photo_url ?? 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=400&h=300&fit=crop' }}
+        source={{ uri: item.business?.photo_url ?? 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=400&h=300&fit=crop' }}
         style={styles.orderImage}
         contentFit="cover"
         transition={200}
       />
       <View style={styles.orderInfo}>
-        <Text style={styles.orderBusinessName}>{item.business.name}</Text>
-        <Text style={styles.orderBagTitle}>{item.bag.title}</Text>
+        <Text style={styles.orderBusinessName}>{item.business?.name ?? strings.orderHistory.unavailableBusiness}</Text>
+        <Text style={styles.orderBagTitle}>{item.bag?.title ?? strings.orderHistory.unavailableBag}</Text>
         <View style={styles.orderMeta}>
           <Text style={styles.orderDate}>{formatRelativeDate(item.created_at)}</Text>
           <Text style={styles.orderPrice}>{formatCurrency(item.total_price)}</Text>
@@ -56,6 +67,27 @@ export default function OrderHistoryScreen() {
       </View>
     </TouchableOpacity>
   );
+
+  // Only blank the screen before the first data arrives; focus refetches keep the list visible.
+  if (loading && orders.length === 0) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top }]}>
+        <ScreenHeader title={strings.orderHistory.title} />
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.primary[500]} />
+        </View>
+      </View>
+    );
+  }
+
+  if (error && orders.length === 0) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top }]}>
+        <ScreenHeader title={strings.orderHistory.title} />
+        <ErrorState onRetry={load} />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -86,6 +118,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background.secondary,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   listContainer: {
     padding: spacing.lg,

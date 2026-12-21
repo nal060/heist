@@ -9,6 +9,7 @@ import { getOrderHistory } from '../../src/data';
 import { getConsumerProfile } from '../../src/data/auth';
 import { useAuth } from '../../src/context/AuthContext';
 import ErrorState from '../../src/components/ui/ErrorState';
+import { moneySaved } from '../../src/utils/orderStats';
 import Divider from '../../src/components/ui/Divider';
 import type { ConsumerProfile, OrderWithDetails } from '../../src/types';
 
@@ -53,7 +54,7 @@ export default function ProfileScreen() {
     },
     {
       icon: 'cash' as const,
-      value: `$${completedOrders.reduce((sum, o) => sum + (o.bag.original_price - o.bag.discounted_price) * o.quantity, 0).toFixed(2)}`,
+      value: `$${moneySaved(completedOrders).toFixed(2)}`,
       label: strings.profile.moneySaved,
       color: colors.primary[500],
     },
