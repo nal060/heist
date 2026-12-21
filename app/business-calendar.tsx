@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { colors, typography, spacing } from '../src/theme';
 import { strings } from '../src/constants/strings';
+import { friendlyErrorMessage } from '../src/utils/friendlyError';
 import { useAuth } from '../src/context/AuthContext';
 import { supabase } from '../src/lib/supabase';
 import { saveBagSchedule, getBagSchedule } from '../src/data/auth';
@@ -75,7 +76,7 @@ export default function BusinessCalendarScreen() {
         });
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : strings.common.error;
+      const message = friendlyErrorMessage(err);
       setError(message);
     } finally {
       setLoading(false);
@@ -115,7 +116,7 @@ export default function BusinessCalendarScreen() {
       await saveBagSchedule(bagId, scheduleData);
       router.back();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : strings.common.error;
+      const message = friendlyErrorMessage(err);
       setError(message);
     } finally {
       setSaving(false);

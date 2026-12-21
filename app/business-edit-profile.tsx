@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, spacing, borderRadius } from '../src/theme';
 import { strings } from '../src/constants/strings';
+import { friendlyErrorMessage } from '../src/utils/friendlyError';
 import { useAuth } from '../src/context/AuthContext';
 import { getBusinessForUser, updateBusiness, uploadBusinessPhoto } from '../src/data/auth';
 import { searchAddresses, getPlaceDetails } from '../src/lib/googlePlaces';
@@ -71,7 +72,7 @@ export default function BusinessEditProfileScreen() {
         setCoords({ latitude: biz.latitude, longitude: biz.longitude });
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : strings.common.error;
+      const message = friendlyErrorMessage(err);
       setError(message);
     } finally {
       setLoading(false);
@@ -225,7 +226,7 @@ export default function BusinessEditProfileScreen() {
       });
       router.back();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : strings.common.error;
+      const message = friendlyErrorMessage(err);
       setError(message);
     } finally {
       setSaving(false);

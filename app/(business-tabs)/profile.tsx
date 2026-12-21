@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, spacing, borderRadius } from '../../src/theme';
 import { sharedStyles } from '../../src/styles/shared';
 import { strings } from '../../src/constants/strings';
+import { friendlyErrorMessage } from '../../src/utils/friendlyError';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLocation } from '../../src/context/LocationContext';
 import { getBusinessForUser } from '../../src/data/auth';
@@ -39,7 +40,7 @@ export default function BusinessProfileScreen() {
       const biz = await getBusinessForUser(user.id);
       setBusiness(biz);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : strings.common.error;
+      const message = friendlyErrorMessage(err);
       setError(message);
     } finally {
       setLoading(false);

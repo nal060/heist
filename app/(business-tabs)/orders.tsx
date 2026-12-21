@@ -24,6 +24,7 @@ import {
   type DashboardOrder,
 } from '../../src/data/business';
 import { strings } from '../../src/constants/strings';
+import { friendlyErrorMessage } from '../../src/utils/friendlyError';
 
 // ─── Filter config ────────────────────────────────────────────────────────────
 
@@ -210,7 +211,7 @@ export default function OrdersScreen() {
       const data = await getBusinessOrders(businessId, dateFilterRef.current);
       setAllOrders(data);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyErrorMessage(e));
     } finally {
       isRefresh ? setRefreshing(false) : setLoading(false);
     }

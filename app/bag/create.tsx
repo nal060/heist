@@ -4,6 +4,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography, spacing, borderRadius } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
+import { friendlyErrorMessage } from '../../src/utils/friendlyError';
 import { useAuth } from '../../src/context/AuthContext';
 import { createSurplusBag, saveBagSchedule, uploadBagPhoto } from '../../src/data/auth';
 import { BAG_SIZES, DAYS_OF_WEEK, type BagSize } from '../../src/constants/app';
@@ -130,7 +131,7 @@ export default function CreateBagScreen() {
 
       router.back();
     } catch (e) {
-      Alert.alert(strings.common.error, (e as Error).message);
+      Alert.alert(strings.common.error, friendlyErrorMessage(e));
     } finally {
       setSubmitting(false);
     }

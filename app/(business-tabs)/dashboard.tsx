@@ -16,6 +16,7 @@ import { Image } from 'expo-image';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { colors, spacing, typography, borderRadius, shadows } from '../../src/theme';
 import { strings } from '../../src/constants/strings';
+import { friendlyErrorMessage } from '../../src/utils/friendlyError';
 import { useAuth } from '../../src/context/AuthContext';
 import {
   getBusinessDashboard,
@@ -194,7 +195,7 @@ export default function DashboardScreen() {
     setError(null);
     getBusinessDashboard(businessId)
       .then(setData)
-      .catch((e: Error) => setError(e.message))
+      .catch((e: unknown) => setError(friendlyErrorMessage(e)))
       .finally(() => {
         setLoading(false);
         setRefreshing(false);
