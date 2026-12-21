@@ -1,4 +1,5 @@
   import { supabase } from '../lib/supabase';
+  import { createOrderErrorMessage } from '../utils/createOrderError';
   import type {
     BagWithBusiness,
     Business,
@@ -323,10 +324,7 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
     });
 
     if (error) {
-      if (error.message.includes('SOLD_OUT')) {
-        throw new Error('No hay suficientes bolsas disponibles.');
-      }
-      throw new Error('No se pudo crear el pedido: ' + error.message);
+      throw new Error(createOrderErrorMessage(error.message));
     }
 
     return data as Order;
