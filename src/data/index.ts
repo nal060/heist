@@ -349,7 +349,7 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
     return {
       ...data,
       business: bag?.business ?? null,
-      bag: bag as SurplusBag,
+      bag: bag ?? null,
       payment: Array.isArray(data.payment) ? data.payment[0] ?? null : data.payment,
     } as OrderWithDetails;
   }
@@ -377,7 +377,7 @@ export async function getAllActiveBags(): Promise<BagWithBusiness[]> {
       return {
         ...order,
         business: bag?.business ?? null,
-        bag: bag as SurplusBag,
+        bag: bag ?? null,
         payment: Array.isArray(order.payment) ? order.payment[0] ?? null : order.payment,
       };
     });

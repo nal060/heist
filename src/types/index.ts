@@ -270,8 +270,8 @@ export interface BagWithBusiness extends SurplusBag {
 }
 
 export interface OrderWithDetails extends Order {
-  business: Business;
-  bag: SurplusBag;
+  business: Business | null;
+  bag: SurplusBag | null;
   payment: Payment | null;
 }
 
