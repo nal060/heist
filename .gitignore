@@ -53,3 +53,11 @@ future-ideas.txt
 
 # Supabase CLI cache
 supabase/.temp/
+
+# Editor / local tooling
+.vscode/
+buildServer.json
+
+# Codex (local agent config, mirrors .claude/)
+.codex/
+AGENTS.md
