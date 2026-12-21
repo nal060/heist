@@ -24,6 +24,7 @@ export interface PaymentRow {
 export interface OrderRow {
   surplus_bag_id: string
   user_id: string
+  status: string
 }
 
 export interface ChargeParams {
@@ -122,6 +123,10 @@ export async function handleChargeSaved(
   }
   if (order.user_id !== input.userId) {
     return { status: 403, body: { error: 'Forbidden' } }
+  }
+  // A cancelled order has already released its stock, so charging it bills for food nobody holds.
+  if (order.status !== 'reserved') {
+    return { status: 409, body: { error: 'Order is no longer reserved' } }
   }
 
   // 4. Bag → business.

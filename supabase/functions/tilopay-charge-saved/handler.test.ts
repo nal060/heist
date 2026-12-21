@@ -30,7 +30,7 @@ function makeDeps(overrides: Partial<ChargeDeps> = {}): ChargeDeps {
     getPaymentByOrder: vi.fn(async () => ({
       id: 'pay1', total: 6.41, payment_status: 'pending', tilopay_business_account_id: 'acct1',
     })),
-    getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1' })),
+    getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1', status: 'reserved' })),
     getBusinessIdForBag: vi.fn(async () => 'biz1'),
     getActiveTilopayAccountId: vi.fn(async () => 'acct1'),
     charge: vi.fn(async () => ({ httpOk: true, body: APPROVED })),
@@ -278,5 +278,33 @@ describe('handleChargeSaved — idempotency (Phase 3)', () => {
     expect(charge).toHaveBeenCalledTimes(1);
     expect(first).toEqual({ status: 200, body: { success: true, tilopay_order_id: '12135' } });
     expect(second).toEqual({ status: 200, body: { success: true, tilopay_order_id: '12135' } });
+  });
+});
+
+describe('handleChargeSaved — only reserved orders are charged', () => {
+  it.each(['cancelled', 'collected', 'expired'])(
+    'does not charge an order whose status is %s',
+    async (status) => {
+      const deps = makeDeps({
+        getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1', status })),
+      });
+      const res = await handleChargeSaved(deps, INPUT);
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: 'Order is no longer reserved' });
+      expect(deps.claimIdempotency).not.toHaveBeenCalled();
+      expect(deps.charge).not.toHaveBeenCalled();
+      expect(deps.markPaymentCompleted).not.toHaveBeenCalled();
+    },
+  );
+
+  it('charges a reserved order', async () => {
+    const deps = makeDeps({
+      getOrder: vi.fn(async () => ({ surplus_bag_id: 'bag1', user_id: 'user1', status: 'reserved' })),
+    });
+    const res = await handleChargeSaved(deps, INPUT);
+
+    expect(res.status).toBe(200);
+    expect(deps.charge).toHaveBeenCalledTimes(1);
   });
 });
