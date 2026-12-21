@@ -523,6 +523,7 @@ export const strings = {
 
   // Business bags management
   businessBags: {
+    cancelFailed: 'No se pudo cancelar la bolsa. Inténtalo de nuevo.',
     title: 'Mis bolsas',
     headerTitle: 'Mis Bolsas',
     addBag: 'Nueva bolsa',
@@ -565,6 +566,9 @@ export const strings = {
   // Business orders
   businessOrders: {
     title: 'Pedidos',
+    notReserved: 'Este pedido ya no está reservado.',
+    collectFailed: 'No se pudo marcar el pedido como recogido. Inténtalo de nuevo.',
+    cancelFailed: 'No se pudo cancelar el pedido. Inténtalo de nuevo.',
     emptyTitle: 'Sin pedidos',
     emptySubtitle: 'Los pedidos de tus clientes aparecerán aquí',
     status: {
