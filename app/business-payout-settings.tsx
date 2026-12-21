@@ -18,10 +18,12 @@ import { strings } from '../src/constants/strings';
 import { useAuth } from '../src/context/AuthContext';
 import { getBusinessForUser } from '../src/data/auth';
 import { getBusinessPayoutAccount } from '../src/data/payments';
+import { getBusinessPayoutSummary, type BusinessPayoutSummary } from '../src/data/business';
+import { formatCurrency } from '../src/utils/formatCurrency';
 import ScreenHeader from '../src/components/ui/ScreenHeader';
 import ErrorState from '../src/components/ui/ErrorState';
 import Button from '../src/components/ui/Button';
-import type { TilopayBusinessAccount } from '../src/types';
+import type { MerchantMonthlySettlement, TilopayBusinessAccount } from '../src/types';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -35,6 +37,7 @@ export default function BusinessPayoutSettingsScreen() {
   const { user } = useAuth();
 
   const [account, setAccount] = useState<TilopayBusinessAccount | null>(null);
+  const [summary, setSummary] = useState<BusinessPayoutSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -45,7 +48,16 @@ export default function BusinessPayoutSettingsScreen() {
     setLoading(true);
     setError(false);
     getBusinessForUser(user.id)
-      .then((biz) => getBusinessPayoutAccount(biz?.id ?? '').then((acc) => setAccount(acc)))
+      .then((biz) => {
+        const businessId = biz?.id ?? '';
+        return Promise.all([
+          getBusinessPayoutAccount(businessId),
+          getBusinessPayoutSummary(businessId),
+        ]).then(([acc, sum]) => {
+          setAccount(acc);
+          setSummary(sum);
+        });
+      })
       .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, [user]);
@@ -82,7 +94,7 @@ export default function BusinessPayoutSettingsScreen() {
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <ScreenHeader title={strings.businessPayoutSettings.title} />
         <View style={styles.center}>
-          <ErrorState onRetry={load} />menuItems
+          <ErrorState onRetry={load} />
         </View>
       </View>
     );
@@ -107,6 +119,7 @@ export default function BusinessPayoutSettingsScreen() {
         ) : account.account_status === 'active' ? (
           <ActiveContent
             account={account}
+            summary={summary}
             onCopy={handleCopyEmail}
             copied={copied}
           />
@@ -190,11 +203,12 @@ function StatusContent({ badgeStyle, badgeTextStyle, title, subtitle, onContactS
 
 interface ActiveContentProps {
   account: TilopayBusinessAccount;
+  summary: BusinessPayoutSummary | null;
   onCopy: () => void;
   copied: boolean;
 }
 
-function ActiveContent({ account, onCopy, copied }: ActiveContentProps) {
+function ActiveContent({ account, summary, onCopy, copied }: ActiveContentProps) {
   return (
     <View style={styles.section}>
       <View style={[styles.badge, styles.badgeActive]}>
@@ -233,6 +247,72 @@ function ActiveContent({ account, onCopy, copied }: ActiveContentProps) {
 
       <View style={{ height: spacing.lg }} />
       <Text style={styles.bankEditNote}>{strings.businessPayoutSettings.bankEditNote}</Text>
+
+      {summary ? <PayoutsSection summary={summary} /> : null}
+    </View>
+  );
+}
+
+interface PayoutsSectionProps {
+  summary: BusinessPayoutSummary;
+}
+
+function PayoutsSection({ summary }: PayoutsSectionProps) {
+  const s = strings.businessPayoutSettings;
+  const orderLabel = (count: number) =>
+    `${count} ${count === 1 ? s.orderCountSuffixSingular : s.orderCountSuffix}`;
+
+  return (
+    <>
+      <View style={{ height: spacing.xxxl }} />
+      <Text style={styles.payoutsTitle}>{s.payoutsTitle}</Text>
+
+      {/* Current-month accrued (owed) */}
+      <View style={{ height: spacing.md }} />
+      <View style={styles.accruedCard}>
+        <Text style={styles.accruedLabel}>{s.currentMonthLabel}</Text>
+        <Text style={styles.accruedAmount}>{formatCurrency(summary.currentMonthNet)}</Text>
+        <Text style={styles.accruedMeta}>
+          {orderLabel(summary.currentMonthOrders)} · {s.currentMonthHint}
+        </Text>
+      </View>
+
+      {summary.history.length > 0 ? (
+        <>
+          <View style={{ height: spacing.xxl }} />
+          <Text style={styles.historyTitle}>{s.historyTitle}</Text>
+          <View style={{ height: spacing.md }} />
+          {summary.history.map((row) => (
+            <HistoryRow key={row.id} row={row} orderLabel={orderLabel} />
+          ))}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+interface HistoryRowProps {
+  row: MerchantMonthlySettlement;
+  orderLabel: (count: number) => string;
+}
+
+function HistoryRow({ row, orderLabel }: HistoryRowProps) {
+  const s = strings.businessPayoutSettings;
+  const monthName = s.months[row.period_month - 1];
+  const liquidated = row.status === 'liquidated';
+
+  return (
+    <View style={styles.historyRow}>
+      <View style={styles.infoRowContent}>
+        <Text style={styles.infoValue}>{`${monthName} ${row.period_year}`}</Text>
+        <Text style={styles.infoLabel}>{orderLabel(row.order_count)}</Text>
+      </View>
+      <View style={styles.historyRight}>
+        <Text style={styles.infoValue}>{formatCurrency(Number(row.merchant_net_total))}</Text>
+        <Text style={[styles.historyStatus, liquidated ? styles.historyStatusLiquidated : styles.historyStatusPending]}>
+          {liquidated ? s.statusLiquidated : s.statusPending}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -339,5 +419,59 @@ const styles = StyleSheet.create({
   bankEditNote: {
     fontSize: typography.fontSize.sm,
     color: colors.text.tertiary,
+  },
+  payoutsTitle: {
+    fontSize: typography.fontSize.lg,
+    fontWeight: typography.fontWeight.bold,
+    color: colors.text.primary,
+  },
+  accruedCard: {
+    backgroundColor: colors.background.secondary,
+    borderRadius: borderRadius.md,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.gray[200],
+  },
+  accruedLabel: {
+    fontSize: typography.fontSize.sm,
+    color: colors.text.secondary,
+    marginBottom: spacing.xs,
+  },
+  accruedAmount: {
+    fontSize: typography.fontSize.xxl,
+    fontWeight: typography.fontWeight.bold,
+    color: colors.text.primary,
+  },
+  accruedMeta: {
+    fontSize: typography.fontSize.sm,
+    color: colors.text.tertiary,
+    marginTop: spacing.xs,
+  },
+  historyTitle: {
+    fontSize: typography.fontSize.base,
+    fontWeight: typography.fontWeight.semibold,
+    color: colors.text.secondary,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.gray[200],
+  },
+  historyRight: {
+    alignItems: 'flex-end',
+  },
+  historyStatus: {
+    fontSize: typography.fontSize.xs,
+    fontWeight: typography.fontWeight.semibold,
+    marginTop: spacing.xs,
+  },
+  historyStatusLiquidated: {
+    color: colors.badge.popular.text,
+  },
+  historyStatusPending: {
+    color: colors.badge.remaining.text,
   },
 });

@@ -210,6 +210,23 @@ export interface TilopayBusinessAccount {
   updated_at: string;
 }
 
+export interface MerchantMonthlySettlement {
+  id: string;
+  business_id: string;
+  period_year: number;
+  period_month: number;
+  gross_total: number;
+  merchant_net_total: number;
+  monch_total: number;
+  tax_total: number;
+  order_count: number;
+  status: 'open' | 'liquidating' | 'liquidated';
+  tilopay_split_reference: string | null;
+  liquidated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Review {
   id: string;
   user_id: string;

@@ -743,5 +743,18 @@ export const strings = {
     offboardedSubtitle: 'Tu cuenta ya no está activa en la plataforma.',
     copyPayoutEmail: 'Copiar correo',
     copied: 'Copiado',
+    payoutsTitle: 'Tus pagos',
+    currentMonthLabel: 'Acumulado este mes',
+    currentMonthHint: 'Se liquida a fin de mes.',
+    orderCountSuffix: 'pedidos',
+    orderCountSuffixSingular: 'pedido',
+    historyTitle: 'Meses anteriores',
+    statusLiquidated: 'Liquidado',
+    statusPending: 'Pendiente',
+    noPayoutsYet: 'Aún no tienes pagos registrados.',
+    months: [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+    ],
   },
 } as const;

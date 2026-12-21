@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { formatPickupWindow, formatTime } from '../utils/formatTime';
-import type { OrderStatus, BagStatus } from '../types';
+import type { OrderStatus, BagStatus, MerchantMonthlySettlement } from '../types';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -441,4 +441,45 @@ export async function updateBagStatus(bagId: string, status: BagStatus): Promise
     .update({ status, updated_at: new Date().toISOString() })
     .eq('id', bagId);
   if (error) throw new Error('No se pudo actualizar el estado: ' + error.message);
+}
+
+// ─── Payout settlements (Phase 1c) ──────────────────────────────────────────────
+
+const MONTHLY_SETTLEMENT_COLUMNS = [
+  'id', 'business_id', 'period_year', 'period_month',
+  'gross_total', 'merchant_net_total', 'monch_total', 'tax_total', 'order_count',
+  'status', 'tilopay_split_reference', 'liquidated_at', 'created_at', 'updated_at',
+].join(', ');
+
+export interface BusinessPayoutSummary {
+  // Merchant net accrued for the running month — the amount owed, liquidated at month end.
+  currentMonthNet: number;
+  currentMonthOrders: number;
+  // Closed months, newest first (each carries its own liquidation status).
+  history: MerchantMonthlySettlement[];
+}
+
+export async function getBusinessPayoutSummary(businessId: string): Promise<BusinessPayoutSummary> {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+
+  const { data, error } = await supabase
+    .from('merchant_monthly_settlements')
+    .select(MONTHLY_SETTLEMENT_COLUMNS)
+    .eq('business_id', businessId)
+    .order('period_year', { ascending: false })
+    .order('period_month', { ascending: false });
+
+  if (error) throw new Error('No se pudo obtener el resumen de pagos: ' + error.message);
+
+  const rows = (data ?? []) as unknown as MerchantMonthlySettlement[];
+  const isCurrent = (r: MerchantMonthlySettlement) => r.period_year === year && r.period_month === month;
+  const current = rows.find(isCurrent);
+
+  return {
+    currentMonthNet: Number(current?.merchant_net_total ?? 0),
+    currentMonthOrders: current?.order_count ?? 0,
+    history: rows.filter((r) => !isCurrent(r)),
+  };
 }
