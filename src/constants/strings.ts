@@ -88,6 +88,11 @@ export const strings = {
     paymentFailedMessage: 'No se pudo procesar el pago. Es posible que tu tarjeta ya no sea válida; elimínala y vuelve a agregarla.',
     tryAgain: 'Intentar de nuevo',
     updatePaymentMethod: 'Actualizar método de pago',
+    errors: {
+      soldOut: 'No hay suficientes bolsas disponibles.',
+      bagUnavailable: 'Esta bolsa ya no está disponible.',
+      orderFailed: 'No se pudo crear el pedido. Inténtalo de nuevo.',
+    },
   },
 
   // Order confirmation
